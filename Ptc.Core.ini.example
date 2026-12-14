@@ -48,17 +48,18 @@ state = file
 
 [wine]
 # Wine-only patches, active only when ntdll!wine_get_version exists.
-# pdf_patch = true replaces the external XpsPrint.dll shim and its
-# winspool EnumJobs hot-patch: StartXpsPrintJob captures the XPS and converts
-# it to PDF in-process. Set false to leave Wine's XpsPrint.dll alone.
+# pdf_patch = true hooks StartXpsPrintJob (and the winspool EnumJobs calls WPF
+# makes afterwards): the XPS is captured and converted to PDF in-process, so no
+# replacement DLL or helper script is needed. Set false to leave Wine's
+# XpsPrint.dll alone.
 pdf_patch = true
 # Render DPI for the in-DLL XPS -> PDF conversion (48..600).
 pdf_dpi = 150
-# titlebar = true adds a real caption / menu / resize frame to the main WPF
-# window (WS_CAPTION + WS_THICKFRAME + ...), re-applies it if WPF resets the
-# style, and nudges the window back on-screen when the frame fits above y=0.
-# Remove the KWin rule and the launcher's _window_fix when this is on, or
-# the window gets a double frame. Set false to leave the window borderless.
+# titlebar = true gives the main WPF window a real caption / menu / resize
+# frame, re-applies it if WPF resets the style, and nudges the window back
+# on-screen when the frame ends up above y=0. Remove any window-manager rule
+# or helper script that already forces a frame, or the window gets two.
+# Set false to leave the window borderless, the way Wine maps it.
 titlebar = true
 
 [mcp]

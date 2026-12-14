@@ -13,7 +13,7 @@ What this build adds, all configured from one `Ptc.Core.ini`:
 * **`[license]`** — rolling licence forcing; no provider call, dates reset daily.
 * **`[discord]`** — Discord Rich Presence with reconnect/backoff and a live worksheet-name state.
 * **`[wine] pdf_patch`** — in-DLL XPS → PDF export (no external shim or helper binary).
-* **`[wine] titlebar`** — real caption/frame on the WPF main window (no KWin rule or `_window_fix`).
+* **`[wine] titlebar`** — real caption/frame on the WPF main window (no window-manager rules).
 * **`[mcp]`** — an HTTP MCP endpoint served from inside Mathcad's process (no separate stdio server).
 
 ```
@@ -109,8 +109,8 @@ There is no `license.ini` fallback any more — one file, one name.
 
 ### License — `[license]`
 
-`Ptc.License/LicenseManager.cs` carries the licensing edits recovered from the
-patched 11.0.0.0 `Ptc.Core.dll`, with the provider cut out entirely:
+`Ptc.License/LicenseManager.cs` carries the licensing edits that used to be
+applied by hand to the 11.0.0.0 assembly, with the provider cut out entirely:
 
 | member | stock 12.0.0.1 | this tree |
 | --- | --- | --- |
@@ -179,9 +179,9 @@ Unix socket is reachable directly — Wine forwards `AF_UNIX`.
 ### PDF export in the DLL — `[wine]`
 
 `Ptc.Wine/XpsPdfPatch.cs` (new, internal) starts from its own
-`[ModuleInitializer]` and replaces the external `XpsPrint.dll` shim whenever
-the process is running under Wine (`ntdll!wine_get_version` resolves) and the
-ini says `[wine] pdf_patch = true` (the default):
+`[ModuleInitializer]` and hooks the print path whenever the process is running
+under Wine (`ntdll!wine_get_version` resolves) and the ini says
+`[wine] pdf_patch = true` (the default):
 
 1. `LoadLibrary("XpsPrint.dll")` and a 12-byte export hot-patch
    (`mov rax, imm64 ; jmp rax`) on `StartXpsPrintJob`, pointing at a managed
@@ -207,10 +207,11 @@ pdf_patch = true             ; false leaves Wine's builtin XpsPrint.dll alone
 pdf_dpi = 150                ; 48..600, default 150
 ```
 
-`pdf_patch = true` makes the `XpsPrint.dll` shim and `bin/xps2pdf.py`
-unnecessary. The shim file, if still present next to `MathcadPrime.exe`, is
-what `LoadLibrary` picks up and its export is patched the same way; removing
-that file (so Wine's builtin `xpsprint.dll` is used) is the last manual step.
+`pdf_patch = true` needs no replacement DLL, no helper script and no
+environment variable: Wine's builtin `XpsPrint.dll` is what gets patched. If a
+third-party `XpsPrint.dll` replacement is present next to `MathcadPrime.exe`,
+that module is what `LoadLibrary` picks up and the same hook applies, so both
+setups work.
 `tools/pdfharness` is the functional test: it creates a sample XPS with WPF,
 loads `Ptc.Core.dll` to run the patch, calls `StartXpsPrintJob` on Wine's
 builtin `XpsPrint.dll`, writes the XPS into the returned stream and checks the
@@ -235,8 +236,8 @@ undecorated and the desktop draws no titlebar. The patch:
    caption, so Wine's `get_mwm_decorations` keeps `_MOTIF_WM_HINTS` decorations
    at 0. The patch subclasses the window procedure for `WM_NCCALCSIZE` and
    returns `DefWindowProcW` there, giving the window a real non-client area;
-   the framed `SetWindowPos` then makes Wine publish the decorations that KWin
-   draws;
+   the framed `SetWindowPos` then makes Wine publish decorations, so the
+   window manager draws the caption;
 3. nudges the window down once when its top is above the caption height
    (`SetWindowPos`, `SWP_NOSIZE | SWP_NOZORDER`), skipped when maximized;
 4. watches the style for WPF resetting it (every 2 s for the first minute, then
@@ -248,12 +249,10 @@ undecorated and the desktop draws no titlebar. The patch:
 titlebar = true              ; false leaves the window borderless
 ```
 
-This replaces the KDE/KWin window rule (`kwinrulesrc` group
-`mathcad-prime-12-wine-frame`) and the `_window_fix` helper in the launcher,
-including its `xdotool` nudge — both are superseded. The KWin rule must be
-removed (or disabled) when `titlebar = true`, otherwise KWin wraps the frame
-the DLL already requested and the window gets a double titlebar. With the rule
-off, `titlebar = false` gives the plain borderless Wine window.
+Nothing else is involved: no window-manager rule, no X11 helper script. If a
+desktop rule or launcher helper is already forcing a frame on this window,
+remove it — otherwise the frame is applied twice and the window gets a double
+titlebar. With `titlebar = false` the window stays borderless, as Wine maps it.
 
 ### MCP endpoint — `[mcp]`
 
@@ -349,20 +348,12 @@ Ptc.Core.dll          license patch, Discord presence, PDF export, titlebar, MCP
 Ptc.Core.ini          the switches (see sections above)
 ```
 
-Nothing else in the Mathcad tree was touched. The external patches this build
-replaced are gone from the live paths and parked under
-`$MATHCAD_HOME/backup/`:
-
-| removed | backup |
-| --- | --- |
-| `XpsPrint.dll` (PDF shim) | `backup/XpsPrint.dll.shim` |
-| `src/xpsprint/` (shim source) | `backup/xpsprint-src/` |
-| `bin/xps2pdf`, `bin/xps2pdf.py` | `backup/` |
-| `bin/_window_fix` | `backup/_window_fix` |
-| KWin rule `mathcad-prime-12-wine-frame` | `kwinrulesrc` backup |
-
-`bin/mathcad` lost the `xpsprint=n,b` override, the `MATHCAD_XPS2PDF` export
-and the `_window_fix` sourcing; it only sets up the Wine environment now.
+Nothing else is required: the PDF export, the window frame and the MCP
+endpoint all live inside `Ptc.Core.dll`, so any workaround DLLs, helper
+scripts, environment variables or window-manager rules you may have used
+before can be dropped. If a replacement `XpsPrint.dll` is left next to
+`MathcadPrime.exe`, that is fine too — the patch hooks whichever
+`StartXpsPrintJob` the process loads.
 
 ### Stock baseline
 

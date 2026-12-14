@@ -27,6 +27,8 @@ namespace Ptc.Core;
 ///   [wine]     pdf_patch = true      in-DLL XpsPrint/winspool patches (Wine only)
 ///              pdf_dpi = 150         render DPI for the in-DLL XPS -> PDF path
 ///              titlebar = true       server-side window frame for the main window (Wine only)
+///   [mcp]      enabled = false       embedded HTTP MCP endpoint (127.0.0.1 only)
+///              port = 8765           loopback port for POST /mcp
 ///   [debug]    log = /path/to/file    one line per event, all subsystems
 /// </summary>
 internal static class CoreIni

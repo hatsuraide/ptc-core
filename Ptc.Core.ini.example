@@ -61,6 +61,13 @@ pdf_dpi = 150
 # the window gets a double frame. Set false to leave the window borderless.
 titlebar = true
 
+[mcp]
+# Embedded HTTP MCP endpoint served by Ptc.Core.dll inside Mathcad.
+# Loopback only (127.0.0.1), no authentication. MCP client URL:
+#   http://127.0.0.1:8765/mcp
+enabled = true
+port = 8765
+
 [debug]
-# Optional one-line-per-event log for the licence, Discord and Wine patches.
+# Optional one-line-per-event log for the licence, Discord, Wine patches and MCP server.
 # log = /tmp/ptc-core.log

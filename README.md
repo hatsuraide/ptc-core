@@ -8,6 +8,14 @@ It is here so the library can be read, patched and recompiled instead of
 hex-edited. 639 source files, 583 types, no stubs: what compiles is the whole
 assembly.
 
+What this build adds, all configured from one `Ptc.Core.ini`:
+
+* **`[license]`** — rolling licence forcing; no provider call, dates reset daily.
+* **`[discord]`** — Discord Rich Presence with reconnect/backoff and a live worksheet-name state.
+* **`[wine] pdf_patch`** — in-DLL XPS → PDF export (no external shim or helper binary).
+* **`[wine] titlebar`** — real caption/frame on the WPF main window (no KWin rule or `_window_fix`).
+* **`[mcp]`** — an HTTP MCP endpoint served from inside Mathcad's process (no separate stdio server).
+
 ```
 Ptc.Core.csproj                  SDK-style project, net8.0-windows (WPF + WinForms)
 Properties/AssemblyInfo.cs       version 12.0.0.1, build id, InternalsVisibleTo
@@ -247,6 +255,80 @@ removed (or disabled) when `titlebar = true`, otherwise KWin wraps the frame
 the DLL already requested and the window gets a double titlebar. With the rule
 off, `titlebar = false` gives the plain borderless Wine window.
 
+### MCP endpoint — `[mcp]`
+
+`Ptc.Core/Mcp/McpServer.cs` (new, internal) serves an MCP JSON-RPC endpoint
+from inside the Mathcad process itself, so the install is just `Ptc.Core.dll`
+plus `Ptc.Core.ini` — no launcher, no COM client, no extra executable.
+
+```ini
+[mcp]
+enabled = true               ; code default is false
+port = 8765                  ; default 8765
+```
+
+The server starts from its own `[ModuleInitializer]` on a background thread
+only when `enabled = true` and never slows startup. It waits for Mathcad's
+shell to finish initializing (`Spirit.MathcadPrimeComServerManager.Instance`
+reports `_isComServerReady`), then binds a minimal HTTP/1.1 `TcpListener` on
+**127.0.0.1 only** — loopback, no authentication, not reachable from other
+hosts. `HttpListener`/http.sys is deliberately not used because it is
+unreliable under Wine. If the port is already in use the server logs once and
+retries every 30 s; a failed bind or tool error never crashes or blocks
+Mathcad.
+
+Transport: `POST /mcp` with a JSON-RPC 2.0 body (JSON reply with
+`Content-Type: application/json`; notifications such as
+`notifications/initialized` get `202 Accepted` and no JSON-RPC reply).
+`GET /mcp` returns `405` plain text (no SSE stream); unknown paths return
+`404`. Request bodies are capped at 1 MB and connections are closed after each
+response. `initialize` echoes the requested protocol version and reports
+`serverInfo.name = "mathcad-mcp-embedded"`, `ping` answers `{}`, and unknown
+methods return JSON-RPC error `-32601`.
+
+Client config (remote HTTP MCP, opencode form; adapt the wrapper for other
+clients — the URL is the whole endpoint):
+
+```json
+{"mcp": {"servers": {"mathcad": {"type": "remote", "url": "http://127.0.0.1:8765/mcp"}}}}
+```
+
+How it reaches Mathcad: the DLL waits for the shell-ready flag, constructs the
+same public `Spirit.CMathcadPrimeApplication` real subject that
+`MathcadPrimeClassFactory` wraps for COM (worksheets come from
+`Worksheets.Item(index)` as `Spirit.CMathcadPrimeWorksheet`), and every call
+marshals to the WPF dispatcher through `MathcadPrimeComServerManager`'s
+`InvokeDelegate`. Each tool call is run on a worker with a 15 s timeout, so a
+busy UI turns into a tool error instead of a hung HTTP request.
+
+The embedded catalog has the same names, arguments and JSON result shapes as
+the standalone server for the in-process automation surface (32 tools):
+`mathcad_status`, `mathcad_open`, `mathcad_open_ex`,
+`mathcad_list_worksheets`, `mathcad_visible`, `mathcad_active_worksheet`,
+`mathcad_close_all`, `mathcad_activate`, `mathcad_close`, `mathcad_save`,
+`mathcad_save_as`, `mathcad_recalculate`, `mathcad_pause`,
+`mathcad_resume`, `mathcad_set_title`, `mathcad_set_calculation_timeout`,
+`mathcad_inputs`, `mathcad_outputs`, `mathcad_set_value`,
+`mathcad_get_value`, `mathcad_get_value_as`, `mathcad_get_input_value`,
+`mathcad_set_string`, `mathcad_get_string`, `mathcad_set_sexpr`,
+`mathcad_get_sexpr`, `mathcad_set_matrix`, `mathcad_get_matrix`,
+`mathcad_get_input_matrix`, `mathcad_get_matrix_as`, `mathcad_set_values`
+and `mathcad_quit`. Worksheet tools take the same 0-based `index` (default 1
+when omitted, like the standalone server) or `worksheet` name/path; Linux
+paths are mapped to `Z:\...` automatically.
+
+Not contained in the embedded endpoint: `mathcad_launch` (Mathcad is already
+running — the endpoint lives inside it), `mathcad_kill` (use `mathcad_quit`,
+which closes worksheets and posts `WM_CLOSE` to the main window),
+`mathcad_subscribe_events`/`mathcad_events_poll` (COM event sinks stay in the
+standalone server), and the direct `.mcdx` package reader
+(`mathcad_mcdx_info`/`mathcad_mcdx_regions`/`mathcad_mcdx_results`). Those
+remain available from the standalone stdio server, which is now optional for
+the normal running-app tool set.
+
+Log lines use the `mcp` category (`module init`, `shell ready`,
+`listening on 127.0.0.1:<port>`, bind retry, timeouts, request failures).
+
 ### Debug log — `[debug]`
 
 ```ini
@@ -255,8 +337,8 @@ log = /tmp/ptc-core.log
 ```
 
 One line per event from all subsystems — ini source, licence type/dates,
-Discord connect, handshake and the activity reply, and Wine patch / PDF job
-events. Off when unset.
+Discord connect, handshake and the activity reply, Wine patch / PDF job
+events and the embedded MCP server (`[mcp]`). Off when unset.
 
 ### Stock baseline
 

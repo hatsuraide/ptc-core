@@ -1,0 +1,46 @@
+# Ptc.Core.ini — one settings file for everything this build adds.
+#
+# Looked for in this order (first file that exists wins):
+#   1. $PTC_CORE_CONFIG (path to an explicit file)
+#   2. Ptc.Core.ini next to MathcadPrime.exe, next to Ptc.Core.dll, or in the
+#      current working directory
+#   3. license.ini in those same places (older name, still accepted)
+#
+# Keys before the first [section] header still work, so a plain
+#   type = Commercial
+# at the top of a legacy license.ini behaves exactly as before.
+
+[license]
+# NoLicense | Trial | Education | EducationSub | EducationTerm |
+# Commercial | CommercialSub | CommercialTerm
+# NoLicense reports the build as unlicensed; anything else reports licensed.
+# Missing / unknown value -> Commercial.
+type = Commercial
+
+# Rolling validity window, recomputed from today whenever the licence refreshes:
+#   IssueDate      = today - issue_days_ago
+#   ExpirationDate = today + valid_days
+# Defaults: 7 days back, 365 days ahead. Both values reset every day.
+issue_days_ago = 7
+valid_days = 365
+
+[discord]
+# Rich Presence: shows Mathcad as the activity while the app is running.
+enabled = true
+application_id = 1582098569463201885
+details = PTC Mathcad Prime
+state = Engineering calculations
+#
+# Optional Rich Presence assets (must exist on the Discord application):
+# large_image = mathcad
+# large_text = Mathcad Prime 12
+# small_image = ...
+# small_text = ...
+#
+# Optional: pin the IPC endpoint instead of probing discord-ipc-0..9
+# (Unix socket on Linux/Wine, named pipe on Windows)
+# socket = /run/user/1000/discord-ipc-0
+
+[debug]
+# Optional one-line-per-event log for the licence and Discord code.
+# log = /tmp/ptc-core.log

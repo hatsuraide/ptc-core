@@ -89,49 +89,88 @@ markup compiler emits for every XAML assembly. Details in `docs/PARITY.md`.
 
 ## Local patches
 
-### License selection — `license.ini`
+Everything below is configured from one file, `Ptc.Core.ini` (see
+`Ptc.Core.ini.example`). Lookup order, first file that exists wins:
+
+1. the path in the `PTC_CORE_CONFIG` environment variable
+2. `Ptc.Core.ini` next to `MathcadPrime.exe`, next to `Ptc.Core.dll`, or in
+   the current directory
+3. `license.ini` in those same places (older name, still accepted; bare keys
+   before any section header keep working)
+
+### License — `[license]`
 
 `Ptc.License/LicenseManager.cs` carries the licensing edits recovered from the
-patched `mathcad11/Ptc.Core.dll` (11.0.0.0), ported onto the 12.0.0.1 source,
-and the reported license type now comes from a file instead of being hardcoded:
+patched 11.0.0.0 `Ptc.Core.dll`, with the provider cut out entirely:
 
 | member | stock 12.0.0.1 | this tree |
 | --- | --- | --- |
-| `HasValidLicense` get | `return _hasValidLicense == true` | `true`, or `false` when `license.ini` says `NoLicense` |
+| `IsValidLicense()` | asks `_provider.HasLicense(...)` | always `true`; the provider is never consulted |
+| `HasValidLicense` get | `return _hasValidLicense == true` | `true`, or `false` when the ini says `NoLicense` |
 | `HasValidLicense` set | stores `value` | forces `_hasValidLicense = true` |
-| `IsValidLicense()` | returns `_provider.HasLicense(...)` | a `false` result is turned into `true` |
-| `DetermineLicenseType()` | goes straight to `_provider` | `license.ini` `type=`, else `Commercial` |
-| `UpdateIsEducationalLicense()` | `_provider.IsAcademicLicense()` | true for `Education*` types from `license.ini` |
+| `DetermineLicenseType()` | derives from provider data | ini `type`, else `Commercial` |
+| `UpdateIsEducationalLicense()` | `_provider.IsAcademicLicense()` | true for the `Education*` types |
+| `UpdateIssueDate()` | provider | today − `issue_days_ago` (default 7) |
+| `UpdateExpirationDate()` | provider | today + `valid_days` (default 365) |
+| `UpdateProductCodeAndDerivedValues()` / `UpdateServiceContractNumber()` / `UpdateLicenseBorrowStatus()` | provider | cleared / `CannotBorrow` |
+| `RefreshLicense()` | provider round trip | re-dates the rolling window, returns `true` |
+| `LaunchLicenseWizardAtStartupIfNeeded()` | opens the wizard when unset | no-op when the ini names a type |
 
-`Ptc.License/LicenseIni.cs` (new, internal) reads the file. Lookup order —
-first file that exists wins:
-
-1. `AppContext.BaseDirectory` (the directory `MathcadPrime.exe` runs from)
-2. the directory `Ptc.Core.dll` sits in
-3. the current working directory
-
-Format (`license.ini.example` in the repo root):
+The validity window is relative to today, so it resets every day and on every
+hourly refresh: issued one week ago, expiring one year from now, never aging.
 
 ```ini
-# lines starting with # or ; are comments; sections like [license] are ignored
-type = Commercial
+[license]
+type = Commercial        ; NoLicense | Trial | Education | EducationSub |
+                         ; EducationTerm | Commercial | CommercialSub | CommercialTerm
+issue_days_ago = 7
+valid_days = 365
 ```
 
-`type` accepts any `LicenseType` name, case-insensitive:
-`NoLicense`, `Trial`, `Education`, `EducationSub`, `EducationTerm`,
-`Commercial`, `CommercialSub`, `CommercialTerm`. `NoLicense` also flips
-`HasValidLicense` to false. Missing file, missing `type=` line, or an
-unrecognised value → `Commercial`, which is what the hardcoded bypass did.
+`NoLicense` reports the build as unlicensed (`HasValidLicense = false`).
+Missing file, missing `type=`, or an unknown value falls back to `Commercial`.
 
-To change it while Mathcad is closed: drop `license.ini` next to
-`MathcadPrime.exe`. To pick it up without restarting, call
-`LicenseManager.Instance.ReapplyLicense()` (or use the in-app license refresh,
-which re-reads it on every `UpdateLicenseStatus`).
+### Discord Rich Presence — `[discord]`
+
+`Ptc.Core/DiscordPresence.cs` (new, internal) starts from a
+`[ModuleInitializer]` as soon as the assembly loads, on a background thread,
+and reconnects by itself. It speaks the Discord IPC protocol directly — no
+library, no Discord SDK: 8-byte little-endian frame header (opcode, length),
+`HANDSHAKE` (`{"v":1,"client_id":...}`), then `SET_ACTIVITY` every 20 s with
+the process start timestamp.
+
+```ini
+[discord]
+enabled = true
+application_id = 1582098569463201885
+details = PTC Mathcad Prime
+state = Engineering calculations
+# large_image = mathcad      ; optional, asset must exist on the Discord app
+# large_text = Mathcad Prime 12
+# socket = /run/user/1000/discord-ipc-0   ; optional, pin the IPC endpoint
+```
+
+Endpoint probing: the configured `socket`, then `discord-ipc-0..9` in
+`$XDG_RUNTIME_DIR` and `$WINE_HOST_XDG_RUNTIME_DIR`, then `/run/user/*` (found
+by listing `Z:\run\user`, because Wine hides `XDG_RUNTIME_DIR` from the
+Windows environment), then `/tmp`; named pipes `\\.\pipe\discord-ipc-N` are
+tried only when not running under Wine. From inside Wine the host Discord's
+Unix socket is reachable directly — Wine forwards `AF_UNIX`.
+
+### Debug log — `[debug]`
+
+```ini
+[debug]
+log = /tmp/ptc-core.log
+```
+
+One line per event from both subsystems — ini source, licence type/dates,
+Discord connect, handshake and the activity reply. Off when unset.
 
 ### Stock baseline
 
 Tag `stock-12.0.0.1` is the unmodified rebuild; `git diff stock-12.0.0.1` shows
-the license delta on its own. `tools/regen.sh` restores the stock source, so
+the full delta on its own. `tools/regen.sh` restores the stock source, so
 cherry-pick the patch commits again after regenerating.
 
 ## Notes

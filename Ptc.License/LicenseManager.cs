@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
+using Ptc.Core;
 using Ptc.IO;
 using Ptc.Properties;
 using Ptc.Services;
@@ -126,7 +127,7 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 	{
 		get
 		{
-			LicenseType? iniType = LicenseIni.Read();
+			LicenseType? iniType = CoreIni.GetLicenseType();
 			if (iniType.HasValue)
 			{
 				return iniType.Value != LicenseType.NoLicense;
@@ -141,7 +142,7 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 				FirePropertyChanged("HasValidLicense");
 				FireLicenseStatusChanged();
 			}
-			if (HasValidLicense && DebugTools.AssertNotNull(_provider, null).Passed)
+			if (HasValidLicense)
 			{
 				UpdateLicenseBorrowStatus();
 				UpdateIssueDate();
@@ -501,12 +502,13 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 
 	private void UpdateIssueDate()
 	{
-		IssueDate = _provider.GetIssueDate();
+		// Rolling window: recomputed from today wherever the license refreshes.
+		IssueDate = DateTime.Now.Date.AddDays(-CoreIni.GetInt("license", "issue_days_ago", 7));
 	}
 
 	private void UpdateExpirationDate()
 	{
-		ExpirationDate = _provider.GetExpirationDate();
+		ExpirationDate = DateTime.Now.Date.AddDays(CoreIni.GetInt("license", "valid_days", 365));
 	}
 
 	private void UpdateHostId()
@@ -516,12 +518,12 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 
 	private void UpdateServiceContractNumber()
 	{
-		ServiceContractNumber = _provider.GetServiceContractNumber();
+		ServiceContractNumber = null;
 	}
 
 	private void UpdateIsEducationalLicense()
 	{
-		LicenseType? iniType = LicenseIni.Read();
+		LicenseType? iniType = CoreIni.GetLicenseType();
 		if (iniType.HasValue)
 		{
 			LicenseType value = iniType.Value;
@@ -533,45 +535,15 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 
 	private void UpdateProductCodeAndDerivedValues()
 	{
-		ProductCode productCode;
-		if (LicenseSourceInfo.Type == LicenseUriType.FilePath)
-		{
-			try
-			{
-				string filePath = LicenseSourceInfo.FilePath;
-				string text = (File.Exists(filePath) ? LicenseConfigProvider.GetProductCode(GetLicenseHashCodesFromFile(filePath)) : null);
-				productCode = (text.IsNullOrEmpty() ? null : new ProductCode
-				{
-					Code = text
-				});
-			}
-			catch (Exception ex)
-			{
-				productCode = null;
-				DebugTools.FailAssertion(ex.Message);
-			}
-		}
-		else
-		{
-			productCode = null;
-		}
-		string productCode2 = null;
-		string customerNumber = null;
-		string salesOrderNumber = null;
-		if (productCode != null && DebugTools.DevAssert(productCode.IsValid, null).Passed)
-		{
-			productCode2 = productCode.ToString();
-			salesOrderNumber = productCode.SON;
-			customerNumber = productCode.CustomerNumber;
-		}
-		ProductCode = productCode2;
-		SalesOrderNumber = salesOrderNumber;
-		CustomerNumber = customerNumber;
+		// Patched: product codes come out of a real licence file, so drop them.
+		ProductCode = null;
+		SalesOrderNumber = null;
+		CustomerNumber = null;
 	}
 
 	public void UpdateApplicationVariant()
 	{
-		int num = _provider.UpdateApplicationVariant();
+		int num = _provider != null ? _provider.UpdateApplicationVariant() : 0;
 		IsEngNbPlus = num == 1;
 		IsEngNb = num == 2;
 		ApplicationVariant.CreateInstance();
@@ -640,22 +612,8 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 	[HandleProcessCorruptedStateExceptions]
 	private bool IsValidLicense()
 	{
-		bool flag;
-		try
-		{
-			flag = _provider.HasLicense(_licenseSource);
-			if (!flag)
-			{
-				flag = true;
-			}
-		}
-		catch (Exception ex)
-		{
-			DebugTools.DevAssert(ex is AccessViolationException, "Exception of unknown type occured in license validation.");
-			OnDisplayLicenseMessage(new LicenseCbArgs(LicenseMessageName.LicenseRequestFailedE, null, null));
-			return false;
-		}
-		return flag;
+		// Patched: no licence provider is consulted, the licence comes from the ini.
+		return true;
 	}
 
 	private static bool IsValidFileName(string fileName)
@@ -744,7 +702,7 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 
 	private LicenseType DetermineLicenseType(bool hasValidLicense)
 	{
-		LicenseType? iniType = LicenseIni.Read();
+		LicenseType? iniType = CoreIni.GetLicenseType();
 		if (iniType.HasValue)
 		{
 			return iniType.Value;
@@ -783,16 +741,8 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 
 	private void UpdateLicenseBorrowStatus()
 	{
-		LicenseBorrowStatus licenseBorrowStatus = LicenseBorrowStatus.CannotBorrow;
-		if (HasBorrows())
-		{
-			licenseBorrowStatus = LicenseBorrowStatus.Borrowed;
-		}
-		else if (_licenseSource.Type == LicenseUriType.ServerAndPort || _licenseSource.Type == LicenseUriType.SourceList)
-		{
-			licenseBorrowStatus = LicenseBorrowStatus.CanBorrow;
-		}
-		LicenseBorrowStatus = licenseBorrowStatus;
+		// Patched: borrowing is a provider concept; nothing is ever borrowed here.
+		LicenseBorrowStatus = LicenseBorrowStatus.CannotBorrow;
 	}
 
 	public bool BorrowLicense(DateTime returnDate)
@@ -835,6 +785,7 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 	{
 		UpdateLicenseStatusAndRefreshTimer(IsValidLicense());
 		_licenseSource.Save(LicenseType);
+		CoreLogger.Write("license", "type=" + LicenseType + " valid=" + HasValidLicense + " issue=" + (IssueDate.HasValue ? IssueDate.Value.ToString("yyyy-MM-dd") : "-") + " expires=" + (ExpirationDate.HasValue ? ExpirationDate.Value.ToString("yyyy-MM-dd") : "-") + " ini=" + CoreIni.SourceFile);
 	}
 
 	private void UpdateLicenseStatusAndRefreshTimer(bool hasValidLicense)
@@ -894,12 +845,10 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 
 	public bool RefreshLicense()
 	{
-		bool flag = _provider.RefreshLicense();
-		if (ApplicationVariant.IsEngNbPlus == true && !flag)
-		{
-			IsEngNotebookLostConnection = true;
-		}
-		return flag;
+		// Patched: no provider round trip; keep the rolling licence window current.
+		UpdateIssueDate();
+		UpdateExpirationDate();
+		return true;
 	}
 
 	private void LaunchExternalLicenseProcess(string relativePath, string args)
@@ -930,6 +879,11 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 
 	public void LaunchLicenseWizardAtStartupIfNeeded()
 	{
+		if (CoreIni.GetLicenseType().HasValue)
+		{
+			// Patched: the ini owns the licence, so never prompt for one.
+			return;
+		}
 		if (Settings.Default.LicensePathForm == LicenseUriType.Unset)
 		{
 			LaunchLicenseWizard();

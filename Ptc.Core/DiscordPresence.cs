@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Net.Sockets;
@@ -125,7 +126,6 @@ internal static class DiscordPresence
 	private static string ActivityJson()
 	{
 		string details = CoreIni.Get("discord", "details");
-		string state = CoreIni.Get("discord", "state");
 		string largeImage = CoreIni.Get("discord", "large_image");
 		string largeText = CoreIni.Get("discord", "large_text");
 		string smallImage = CoreIni.Get("discord", "small_image");
@@ -134,10 +134,15 @@ internal static class DiscordPresence
 		var activity = new Dictionary<string, object>
 		{
 			["details"] = string.IsNullOrEmpty(details) ? "PTC Mathcad Prime" : details,
-			["state"] = string.IsNullOrEmpty(state) ? "Engineering calculations" : state,
 			["timestamps"] = new Dictionary<string, object> { ["start"] = StartUnix },
 			["instance"] = false
 		};
+
+		string state = ResolveState(CoreIni.Get("discord", "state"));
+		if (state != null)
+		{
+			activity["state"] = state;
+		}
 
 		var assets = new Dictionary<string, object>();
 		if (!string.IsNullOrEmpty(largeImage))
@@ -173,6 +178,84 @@ internal static class DiscordPresence
 		};
 
 		return JsonSerializer.Serialize(payload);
+	}
+
+	/// <summary>
+	/// state = off      -> no state line
+	/// state = file     -> the worksheet name from the main window title
+	/// anything else    -> that text (default when unset)
+	/// </summary>
+	private static string ResolveState(string configured)
+	{
+		if (string.IsNullOrEmpty(configured))
+		{
+			return "Engineering calculations";
+		}
+		if (configured.Equals("off", StringComparison.OrdinalIgnoreCase))
+		{
+			return null;
+		}
+		if (configured.Equals("file", StringComparison.OrdinalIgnoreCase))
+		{
+			return CurrentWorksheetName();
+		}
+		return configured;
+	}
+
+	private static string CurrentWorksheetName()
+	{
+		try
+		{
+			Process self = Process.GetCurrentProcess();
+			string title = null;
+			try
+			{
+				self.Refresh();
+				title = self.MainWindowTitle;
+			}
+			catch (Exception)
+			{
+			}
+
+			if (string.IsNullOrEmpty(title))
+			{
+				foreach (Process other in Process.GetProcessesByName("MathcadPrime"))
+				{
+					try
+					{
+						other.Refresh();
+						if (!string.IsNullOrEmpty(other.MainWindowTitle))
+						{
+							title = other.MainWindowTitle;
+							break;
+						}
+					}
+					catch (Exception)
+					{
+					}
+				}
+			}
+
+			if (string.IsNullOrEmpty(title))
+			{
+				return "Untitled";
+			}
+
+			// "PTC Mathcad Prime 12.0.0.1 - [ACADEMIC] - worksheet.mcdx"
+			int separator = title.LastIndexOf(" - ", StringComparison.Ordinal);
+			string name = (separator >= 0 ? title.Substring(separator + 3) : title).Trim();
+			// The title carries the full path for saved worksheets; show the file name only.
+			int slash = name.LastIndexOfAny(new char[2] { '\\', '/' });
+			if (slash >= 0)
+			{
+				name = name.Substring(slash + 1);
+			}
+			return name.Length == 0 ? "Untitled" : name;
+		}
+		catch (Exception)
+		{
+			return "Untitled";
+		}
 	}
 
 	// ------------------------------------------------------------------ IPC

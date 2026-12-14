@@ -12,7 +12,6 @@ namespace Ptc.Core;
 ///   1. the path in the PTC_CORE_CONFIG environment variable
 ///   2. Ptc.Core.ini next to MathcadPrime.exe, then next to Ptc.Core.dll,
 ///      then in the current directory
-///   3. license.ini in those same places (kept for older setups)
 ///
 /// Sections:
 ///   [license]  type = Commercial        any LicenseType name
@@ -21,7 +20,7 @@ namespace Ptc.Core;
 ///   [discord]  enabled = true
 ///              application_id = 1582098569463201885
 ///              details = ...
-///              state = ...
+///              state = file | off | <literal text>
 ///              large_image = ...        optional, must exist in the app's assets
 ///              large_text = ...
 ///              socket = /run/user/1000/discord-ipc-0   optional override
@@ -30,8 +29,6 @@ namespace Ptc.Core;
 internal static class CoreIni
 {
 	public const string FileName = "Ptc.Core.ini";
-
-	public const string LegacyFileName = "license.ini";
 
 	public const string EnvVar = "PTC_CORE_CONFIG";
 
@@ -165,25 +162,22 @@ internal static class CoreIni
 			Environment.CurrentDirectory
 		};
 
-		foreach (string fileName in new string[2] { FileName, LegacyFileName })
+		foreach (string directory in directories)
 		{
-			foreach (string directory in directories)
+			if (string.IsNullOrEmpty(directory))
 			{
-				if (string.IsNullOrEmpty(directory))
+				continue;
+			}
+			try
+			{
+				string candidate = Path.Combine(directory, FileName);
+				if (File.Exists(candidate))
 				{
-					continue;
+					return candidate;
 				}
-				try
-				{
-					string candidate = Path.Combine(directory, fileName);
-					if (File.Exists(candidate))
-					{
-						return candidate;
-					}
-				}
-				catch (Exception)
-				{
-				}
+			}
+			catch (Exception)
+			{
 			}
 		}
 		return null;

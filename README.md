@@ -95,8 +95,8 @@ Everything below is configured from one file, `Ptc.Core.ini` (see
 1. the path in the `PTC_CORE_CONFIG` environment variable
 2. `Ptc.Core.ini` next to `MathcadPrime.exe`, next to `Ptc.Core.dll`, or in
    the current directory
-3. `license.ini` in those same places (older name, still accepted; bare keys
-   before any section header keep working)
+
+There is no `license.ini` fallback any more — one file, one name.
 
 ### License — `[license]`
 
@@ -144,11 +144,17 @@ the process start timestamp.
 enabled = true
 application_id = 1582098569463201885
 details = PTC Mathcad Prime
-state = Engineering calculations
-# large_image = mathcad      ; optional, asset must exist on the Discord app
-# large_text = Mathcad Prime 12
+state = file               ; file | off | literal text
+# state = Engineering calculations
+# large_image = ptc        ; asset key uploaded for the Discord application
+# large_text = PTC Mathcad Prime
 # socket = /run/user/1000/discord-ipc-0   ; optional, pin the IPC endpoint
 ```
+
+`state = file` reads the main window title on every update and sends the
+worksheet name (`worksheet.mcdx`, `Untitled`) as the presence state, so the
+Discord card follows whatever is open. `off` omits the line, anything else is
+sent verbatim.
 
 Endpoint probing: the configured `socket`, then `discord-ipc-0..9` in
 `$XDG_RUNTIME_DIR` and `$WINE_HOST_XDG_RUNTIME_DIR`, then `/run/user/*` (found

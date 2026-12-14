@@ -4,11 +4,10 @@
 #   1. $PTC_CORE_CONFIG (path to an explicit file)
 #   2. Ptc.Core.ini next to MathcadPrime.exe, next to Ptc.Core.dll, or in the
 #      current working directory
-#   3. license.ini in those same places (older name, still accepted)
 #
-# Keys before the first [section] header still work, so a plain
+# Keys before the first [section] header are accepted too, so a bare
 #   type = Commercial
-# at the top of a legacy license.ini behaves exactly as before.
+# at the top of the file works as well.
 
 [license]
 # NoLicense | Trial | Education | EducationSub | EducationTerm |
@@ -29,11 +28,17 @@ valid_days = 365
 enabled = true
 application_id = 1582098569463201885
 details = PTC Mathcad Prime
-state = Engineering calculations
 #
-# Optional Rich Presence assets (must exist on the Discord application):
-# large_image = mathcad
-# large_text = Mathcad Prime 12
+# state:
+#   file  -> the open worksheet name ("worksheet.mcdx", "Untitled")
+#   off   -> no state line at all
+#   other -> that text, sent verbatim (default: Engineering calculations)
+state = file
+#
+# Rich Presence image: upload the logo in the Discord Developer Portal under
+# your application -> Rich Presence -> Art Assets, then use the asset key here.
+# large_image = ptc
+# large_text = PTC Mathcad Prime
 # small_image = ...
 # small_text = ...
 #

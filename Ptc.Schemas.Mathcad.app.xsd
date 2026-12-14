@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+06-Jan-2010  I02     MSheykman   D-09639: Version number is not saved.
+26-Jul-2010  I11     IGAL        Version 1.0.2 => added schemaPropertiesList element.
+08-Feb-2011  I2-03	 dkhitren	 - (ver=1.2.0) bump schema version after relaese of Prime1
+05-Nov-2012  I3-10   dkhitren	Downport: (ver=1.3.3) 26-Mar-2012  I3-02   MSheykman - (ver=1.3.0) added build and engine version.
+12-Nov-2012  I3-10   dkhitren    - "D-18006: Unexpected results when open Prime 3 files via Prime 2 M010" Remove enum type restriction on schema name add NewData element.
+								 - Downport:22-Apr-2012  I3-03   IGAL      - (ver=1.3.1) Added Culture/UiCulture
+15-Nov-2012  I3-10   ElSh        Updated default value for xs:element name="application"
+-->
+<xs:schema id="app"
+    targetNamespace="http://schemas.mathsoft.com/extended-properties"
+    elementFormDefault="qualified"
+    xmlns="http://schemas.mathsoft.com/extended-properties"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    version="1.3.4"
+>
+  <xs:simpleType name="versionType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(\d{1,5}\.){1,3}\d{1,5}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="schemaPropertiesType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Schema properties.</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="name">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Schema name.</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string"/>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="version" type="versionType">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Schema version.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="propertiesType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Application properties container element type. Declares root element of application properties package part.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="application" type="xs:string" minOccurs="0" maxOccurs="1" default="MathcadPrime">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Application name</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="appVersion" minOccurs="1" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Application version.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:simpleContent>
+            <xs:extension base="versionType">
+              <xs:attribute name="release" use="optional">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en">Application release, typically of type F000, M010, etc.</xs:documentation>
+                </xs:annotation>
+                <xs:simpleType>
+                  <xs:restriction base="xs:string">
+                    <xs:pattern value="(F|M)\d{3}"/>
+                  </xs:restriction>
+                </xs:simpleType>
+              </xs:attribute>
+            </xs:extension>
+          </xs:simpleContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="serializationVersion" minOccurs="1" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Serialization version.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:simpleContent>
+            <xs:extension base="versionType">
+              <xs:attribute name="architecture">
+                <xs:annotation>
+                  <xs:documentation>Process architecture (not the build architecture, as it would differ for assemblies build as AnyCPU)</xs:documentation>
+                </xs:annotation>
+                <xs:simpleType>
+                  <xs:restriction base="xs:string">
+                    <xs:enumeration value="x86">
+                      <xs:annotation>
+                        <xs:documentation>32 bit process.</xs:documentation>
+                      </xs:annotation>
+                    </xs:enumeration>
+                    <xs:enumeration value="x64">
+                      <xs:annotation>
+                        <xs:documentation>64 bit process.</xs:documentation>
+                      </xs:annotation>
+                    </xs:enumeration>
+                  </xs:restriction>
+                </xs:simpleType>
+              </xs:attribute>
+              <xs:attribute name="Culture" type="xs:string" use="optional"/>
+              <xs:attribute name="UiCulture" type="xs:string" use="optional"/>
+            </xs:extension>
+          </xs:simpleContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="engineVersion" type="xs:string" minOccurs="0" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Mathcad engine version.</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="build" type="xs:string" minOccurs="0" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Prime build number.</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <!-- minOccurs of schemaPropertiesList is 0 because we didn't have it for Prime 1.0 Preview -->
+      <xs:element name="schemaPropertiesList" minOccurs="0" maxOccurs="1">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="schemaProperties" type="schemaPropertiesType" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+		<!-- 
+		NewData - data section to define data in forward versions, to allow forward compatibility (xs:any).
+		The element is optional for backward compatibility. (minOccurs="0")
+		This element would be ignored in current version.			 
+		-->
+		<xs:element name="NewData" minOccurs="0">
+			<xs:complexType>
+				<xs:sequence>
+					<xs:any namespace="##any" processContents="skip" minOccurs="0" maxOccurs="unbounded">
+						<xs:annotation>
+							<xs:documentation xml:lang="en">section to define data in forward versions to allow forward compatibility, this data would be ignored in current version</xs:documentation>
+						</xs:annotation>
+					</xs:any>
+				</xs:sequence>
+			</xs:complexType>
+		</xs:element>
+	</xs:sequence>
+  </xs:complexType>
+  <xs:element name="properties" type="propertiesType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Application properties container element. Root element of application properties package part.</xs:documentation>
+    </xs:annotation>
+  </xs:element>
+</xs:schema>

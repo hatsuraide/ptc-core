@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>Ptc.Core</AssemblyName>
+    <RootNamespace></RootNamespace>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <LangVersion>12.0</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CheckForOverflowUnderflow>false</CheckForOverflowUnderflow>
+    <!-- Lets a Linux/macOS host compile the Windows desktop target. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- The shipped assembly carries PTC's strong name. Public-signing with the
+         extracted public key keeps the assembly identity (token c6e6b6be0a20486f)
+         so references and GetPublicKeyToken() checks still match. It is not a
+         valid signature: .NET 8 does not verify, .NET Framework would reject it. -->
+    <SignAssembly>true</SignAssembly>
+    <PublicSign>true</PublicSign>
+    <AssemblyOriginatorKeyFile>Ptc.Core.pubkey.snk</AssemblyOriginatorKeyFile>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+  </PropertyGroup>
+
+  <!-- tools/ holds helper projects; keep them out of this assembly. -->
+  <ItemGroup>
+    <Compile Remove="tools/**" />
+    <None Remove="tools/**" />
+    <EmbeddedResource Remove="tools/**" />
+  </ItemGroup>
+
+  <!-- Embedded schemas. Logical names are what the runtime asks for by string. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.math10.xsd" LogicalName="Ptc.Mathcad14.schema.math10.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.math20.xsd" LogicalName="Ptc.Mathcad14.schema.math20.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.Math30.xsd" LogicalName="Ptc.Mathcad14.schema.Math30.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.provenance10.xsd" LogicalName="Ptc.Mathcad14.schema.provenance10.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.units10.xsd" LogicalName="Ptc.Mathcad14.schema.units10.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.unitsystem20.xsd" LogicalName="Ptc.Mathcad14.schema.unitsystem20.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.unitsystem30.xsd" LogicalName="Ptc.Mathcad14.schema.unitsystem30.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.worksheet10.xsd" LogicalName="Ptc.Mathcad14.schema.worksheet10.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.worksheet20.xsd" LogicalName="Ptc.Mathcad14.schema.worksheet20.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.worksheet30.xsd" LogicalName="Ptc.Mathcad14.schema.worksheet30.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.SimpleTypes.xsd" LogicalName="Ptc.Schemas.Mathcad.SimpleTypes.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.DoublinCore.dc.xsd" LogicalName="Ptc.Schemas.DoublinCore.dc.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.DoublinCore.dcmitype.xsd" LogicalName="Ptc.Schemas.DoublinCore.dcmitype.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.DoublinCore.dcterms.xsd" LogicalName="Ptc.Schemas.DoublinCore.dcterms.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.app.xsd" LogicalName="Ptc.Schemas.Mathcad.app.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.calculation10.xsd" LogicalName="Ptc.Schemas.Mathcad.calculation10.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.integration10.xsd" LogicalName="Ptc.Schemas.Mathcad.integration10.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.Math50.xsd" LogicalName="Ptc.Schemas.Mathcad.Math50.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.presentation10.xsd" LogicalName="Ptc.Schemas.Mathcad.presentation10.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.provenance10.xsd" LogicalName="Ptc.Schemas.Mathcad.provenance10.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.result10.xsd" LogicalName="Ptc.Schemas.Mathcad.result10.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.units10.xsd" LogicalName="Ptc.Schemas.Mathcad.units10.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.Mathcad.worksheet50.xsd" LogicalName="Ptc.Schemas.Mathcad.worksheet50.xsd" />
+    <EmbeddedResource Include="Ptc.Schemas.OpenPackagingConventions_XMLSchema.opc-coreProperties.xsd" LogicalName="Ptc.Schemas.OpenPackagingConventions_XMLSchema.opc-coreProperties.xsd" />
+    <EmbeddedResource Include="Ptc.Mathcad14.schema.worksheet30.xsx" LogicalName="Ptc.Mathcad14.schema.worksheet30.xsx" />
+    <EmbeddedResource Include="Ptc.Core.AppVersion.json" LogicalName="Ptc.Core.AppVersion.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Configuration.ConfigurationManager" Version="8.0.0" />
+    <PackageReference Include="System.IO.Packaging" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Printing" />
+    <Reference Include="ReachFramework" />
+  </ItemGroup>
+
+</Project>

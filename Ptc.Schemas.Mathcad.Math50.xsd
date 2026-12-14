@@ -1,0 +1,2346 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--Revision History-->
+<!--Date                                Iteration       Username    Description-->
+<!-- edited with XMLSpy v2008 (http://www.altova.com) by Michael Lippert (PARAMETRIC TECHNOLOGY) -->
+<!-- 01-Jan-2009 MSheykman added polar binary operator.-->
+<!-- 06-Jan-2009 MSheykman restricted polar node to be empty element only.-->
+<!-- 19-Mar-2009 Sguzev label attribute added to Id node.-->
+<!-- 22-Mar-2009 dkhitren  redefine bounds, refine serialization of summation and product operators  -->
+<!-- 28-Apr-2009 ElSh  added degree unary operator  -->
+<!-- 06-May-2009 CF2I2     MSheykman    Upgraded schema numbers to 50.-->
+<!-- 13-May-2009 CF2I3     lfrenkel     removed plotTraceRootNode (refactored for split plot equation into two equations refactoring)-->
+<!-- 20-May-2009 CF2I3     lfrenkel     removed plotTraceRootNode and plotTraceUnitNode-->
+<!-- 04-Aug-2009 beta      ishulzinger  added convolution and circle convolution operators-->
+<!-- 05-Aug-2009 RTMI1     dkhitren         Change schema for id node, to include content for Wpf formated text. Bug fix: D-06611 Literal subscripts serialization -->
+<!-- 31-Aug-2009 RTMI2     MSheykman    removed schemaLocation for xml.xsd.-->
+<!-- 17-Feb-2010 I04       kwang        serizlization of Program operators-->
+<!-- 22-Feb-2010 I04       kwang        increment version number due to last revision-->
+<!-- 22-Feb-2010 mjl                    - (ver=5.1.2) Made the symResult child element of symEval a global element so that it can
+                                                                  be referenced from other schemas. -->
+<!-- 24-Feb-2010 dkhitren               - (I05) no version increase needed, Added commented out reduced "expressionClass" group, used for automatic generation of classes from xsd. -->
+<!-- 24-Mar-2010 kwang                  - (ver=5.1.3) Changed the schema for if operator.-->
+<!-- 16-Jun-2010 IGAL                   - (I09) Changed comments -->
+<!-- 19-Aug-2010 mjl                    - (ver=5.1.4) Added attribute to id element to distinguish resolved labels -->
+<!-- 27-Aug-2010 kwang                  - (ver=5.1.5) (I13) implemented alsoif operator -->
+<!-- 07-Oct-2010 mjl                    - (ver=5.1.6) Added attribute to id element to distinguish resolved labels -->
+<!-- 08-Feb-2011 dkhitren               - (ver=5.2.0) (I2-03) bump schema version after relaese of Prime1  -->
+<!-- 03-May-2011 kwang                  - (ver=5.2.1) (I2-06) implemented B-68893 Is-Element-Of Operator -->
+<!-- 05-May-2011 kwang          - (ver=5.2.2) (I2-06) support ID labels in symbolic results (B-65421).
+                                                                  The label attribute on the id element has been deprecated but not yet removed
+                                                                  because there is currently no design in Prime 2.0 to support reading files from older versions
+                                                                  that don't validate with this schema. -->
+<!-- 08-Aug-2011 kwang          - (ver=5.2.3) (I2-09) Save user defined viewport on matrix (B-57405). -->
+<!-- 05-Nov-2012  I3-10 dkhitren        - Downport:(ver=5.3.1)  26-Mar-2012  I3-02  MSheykman  (ver=5.3.0) Incremented version for Prime 3.0. -->
+<!-- 03-Dec-2012  I3-11 MASAF           B-109095 - Downporting B-93433.
+                                        Original downported check-in comment: "D-16229 - Created baseValueClass2, expressionClass2.
+                                        Support for matrix data object creation. (ver=5.3.2)" -->
+<!-- 24-Feb-2014  I4-04 dkhitren        B-134221: 2. Save/Open using reduced results format (version="5.4.0")-->
+<!-- 06-Apr-2014  I4-06 dkhitren        B-134221: TK-385448: Waterfall corner case (version="5.4.1")-->
+<!-- 30-Oct-2015  I4-21 dkhitren        B-143952: 4_Equation wrapping: Save / Open (version="5.4.2")-->
+<!-- 13-Apr-2019  I7-06 dkhitren        MCAD-54: MCAD-341 Add combo box control (version="5.7.0")-->
+<!-- 10-May-2021  I8-03 dkhitren        Story: 12672882; Task: 12706506 add partial derivative, remove derivative style attr (version="5.8.0")-->
+<!-- 04-Apr-2022  I9-02 amazali         STORY-13616844: Gradient Operator Save/Open (version="5.9.0") -->
+<!-- 09-May-2022  I9-05 adcohen         Story 13617993 - add PDESolve-->
+<!-- 26-Jul-2023  I10-06    amor    Story-14016394: Algorithm Selection Context Menu.-->
+<!-- 14-Sep-2023  I10-08 adcohen        STORY-14601446,TASK-14793297 -scriptable controls - serialization-->
+<!-- 14-Nov-2023  I10-09 adcohen        STORY-14601445 -scriptable controls - serialization-->
+<!-- 24-Nov-2023  I10-09 adcohen        STORY-14601445 -scriptable controls - textbox alignment-->
+<!-- 14-Jan-2024  I10-12 adcohen        5.10.4 - STORY-14601445 -scriptable controls - textbox border-->
+<!-- 14-Jan-2024  I10-12 adcohen        5.10.5 - STORY-14601445 -scriptable controls - is calculated needed-->
+<!-- 26-Jan-2024  I10-12 adcohen        5.10.6 - STORY-14601445 -scriptable controls - add more properties-->
+<!-- 12-Nov-2024  I11-08 amor	        5.10.7 - STORY-15374864: Adding Python as an additional scripting language in advanced control-->
+<!-- 18-Nov-2024  I11-08 dbroyd	        5.10.8 - STORY-15817647: Add Show Min/Max property to slider scriptable control-->
+<!-- 25-Nov-2024  I11-08 dbroyd			5.10.9 - STORY-15658382: Add Invert property to slider scriptable control-->
+<!-- IMPORTANT
+	 When adding a new item to Schema BUMP version and reflect same in history comment !
+-->
+<xs:schema xmlns="http://schemas.mathsoft.com/math50" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:u="http://schemas.mathsoft.com/units10" xmlns:p="http://schemas.mathsoft.com/provenance10" targetNamespace="http://schemas.mathsoft.com/math50" elementFormDefault="qualified" attributeFormDefault="unqualified" version="5.10.9">
+	<xs:import namespace="http://schemas.mathsoft.com/units10" schemaLocation="units10.xsd"/>
+	<xs:import namespace="http://schemas.mathsoft.com/provenance10" schemaLocation="provenance10.xsd"/>
+	<xs:import namespace="http://www.w3.org/XML/1998/namespace">
+		<xs:annotation>
+			<xs:documentation>
+				Get access to the xml: attribute groups such as xml:lang and xml:space. There is intentionally no schema location in this import. We do not really need to import it because it is already predefined.
+			</xs:documentation>
+		</xs:annotation>
+	</xs:import>
+	<xs:group name="baseValueClass">
+		<xs:annotation>
+			<xs:documentation>
+				Base value types (no units)
+			</xs:documentation>
+		</xs:annotation>
+		<xs:choice>
+			<xs:element ref="real"/>
+			<xs:element ref="imag"/>
+			<xs:element ref="complex"/>
+			<xs:element ref="str"/>
+			<xs:element ref="matrix"/>
+			<xs:element ref="functionValue"/>
+			<xs:element ref="placeholder"/>
+		</xs:choice>
+	</xs:group>
+	<xs:group name="baseValueClass2">
+		<xs:annotation>
+			<xs:documentation>
+				Reduced baseValueClass class for xsd.exe tool. When generating the data object this group will be used instead of baseValueClass. Same will be done with expressionClass group.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:choice>
+			<xs:element ref="real"/>
+			<xs:element ref="imag"/>
+			<xs:element ref="complex"/>
+			<xs:element ref="str"/>
+		</xs:choice>
+	</xs:group>
+	<xs:group name="binaryOpClass">
+		<xs:annotation>
+			<xs:documentation>
+				Operator which expects exactly two argument expressions
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:choice>
+				<xs:element ref="and"/>
+				<xs:element ref="circconvolution"/>
+				<xs:element ref="convolution"/>
+				<xs:element ref="crossProduct"/>
+				<xs:element ref="scale"/>
+				<xs:element ref="div"/>
+				<xs:element ref="elementOf"/>
+				<xs:element ref="equal"/>
+				<xs:element ref="greaterOrEqual"/>
+				<xs:element ref="greaterThan"/>
+				<xs:element ref="indexer"/>
+				<xs:element ref="lessOrEqual"/>
+				<xs:element ref="lessThan"/>
+				<xs:element ref="log"/>
+				<xs:element ref="matrow"/>
+				<xs:element ref="matcol"/>
+				<xs:element ref="minus"/>
+				<xs:element ref="mult"/>
+				<xs:element ref="notEqual"/>
+				<xs:element ref="nthRoot"/>
+				<xs:element ref="or"/>
+				<xs:element ref="unknownOp"/>
+				<xs:element ref="plus"/>
+				<xs:element ref="pow"/>
+				<xs:element ref="xor"/>
+				<xs:element ref="polar"/>
+				<xs:element ref="gradient"/>
+			</xs:choice>
+			<xs:group ref="expressionClass" minOccurs="2" maxOccurs="2">
+				<xs:annotation>
+					<xs:documentation>
+						left argument
+					</xs:documentation>
+				</xs:annotation>
+			</xs:group>
+		</xs:sequence>
+	</xs:group>
+	<xs:group name="bounds">
+		<xs:annotation>
+			<xs:documentation>
+				A pair of lower and upper bounds used in integral, summation, and product.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:element name="lowerBound" type="expressionClassType" minOccurs="0"/>
+			<xs:element name="upperBound" type="expressionClassType" minOccurs="0"/>
+		</xs:sequence>
+	</xs:group>
+	<xs:group name="controlConstructsClass">
+		<xs:annotation>
+			<xs:documentation>
+				Flow-of-control constructs
+			</xs:documentation>
+		</xs:annotation>
+		<xs:choice>
+			<xs:element ref="if"/>
+			<xs:element ref="while"/>
+			<xs:element ref="for"/>
+			<xs:element ref="program"/>
+			<xs:element ref="tryCatch"/>
+			<xs:element ref="break"/>
+			<xs:element ref="continue"/>
+			<xs:element ref="return"/>
+		</xs:choice>
+	</xs:group>
+	<xs:group name="definitionClass">
+		<xs:choice>
+			<xs:element ref="define"/>
+			<xs:element ref="globalDefine"/>
+			<xs:element ref="localDefine"/>
+		</xs:choice>
+	</xs:group>
+	<xs:group name="expressionClass">
+		<xs:annotation>
+			<xs:documentation>
+				Base expression group, derives expressionClass
+			</xs:documentation>
+		</xs:annotation>
+		<xs:choice>
+			<xs:element ref="apply"/>
+			<xs:element ref="eval"/>
+			<xs:element ref="mixed"/>
+			<xs:element ref="parens"/>
+			<xs:element ref="provenance"/>
+			<xs:element ref="function"/>
+			<xs:element ref="range"/>
+			<xs:element ref="sequence"/>
+			<xs:element ref="symEval"/>
+			<xs:element ref="id"/>
+			<xs:element ref="chem"/>
+			<xs:element ref="polyroots"/>
+			<xs:element ref="genfit"/>
+			<xs:element ref="Find"/>
+			<xs:element ref="Minimize"/>
+			<xs:element ref="Maximize"/>
+			<xs:element ref="Minerr"/>
+			<xs:element ref="numol"/>
+			<xs:element ref="Odesolve"/>
+			<xs:element ref="Pdesolve"/>
+			<xs:group ref="definitionClass"/>
+			<xs:group ref="controlConstructsClass"/>
+			<xs:group ref="valueClass"/>
+		</xs:choice>
+	</xs:group>
+	<xs:group name="expressionClass2">
+		<xs:annotation>
+			<xs:documentation>
+				Reduced "expressionClass" group, used for automatic generation of classes from xsd by the xsd.exe tool. The original, group contains circular reference that cannot be resolved by automatic tool. When generating the data object this group will be used instead of expressionClass. Same will be done with baseValueClass group.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:choice>
+			<xs:element ref="matrix"/>
+		</xs:choice>
+	</xs:group>
+	<xs:group name="functionApplicationClass">
+		<xs:sequence>
+			<xs:group ref="expressionClass" minOccurs="2" maxOccurs="unbounded"/>
+		</xs:sequence>
+	</xs:group>
+	<xs:group name="lambdaOpClass">
+		<xs:choice>
+			<xs:sequence>
+				<xs:element ref="limit"/>
+				<xs:element ref="lambda"/>
+				<xs:group ref="expressionClass"/>
+			</xs:sequence>
+			<xs:sequence>
+				<xs:choice>
+					<xs:element ref="product"/>
+					<xs:element ref="summation"/>
+				</xs:choice>
+				<xs:element ref="lambda"/>
+				<xs:group ref="bounds"/>
+			</xs:sequence>
+			<xs:sequence>
+				<xs:element ref="derivative"/>
+				<xs:element ref="lambda"/>
+				<xs:element ref="degree" minOccurs="0"/>
+			</xs:sequence>
+			<xs:sequence>
+				<xs:element ref="partDerivative"/>
+				<xs:element ref="lambda"/>
+				<xs:element ref="degree" minOccurs="0"/>
+			</xs:sequence>
+			<xs:sequence>
+				<xs:element ref="integral"/>
+				<xs:element ref="lambda"/>
+				<xs:group ref="bounds"/>
+				<xs:element ref="algorithm" minOccurs="0"/>
+			</xs:sequence>
+		</xs:choice>
+	</xs:group>
+	<xs:group name="relationalOpClass">
+		<xs:annotation>
+			<xs:documentation>
+				Relational operators
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:choice>
+				<xs:element ref="equal"/>
+				<xs:element ref="notEqual"/>
+				<xs:element ref="greaterOrEqual"/>
+				<xs:element ref="greaterThan"/>
+				<xs:element ref="lessOrEqual"/>
+				<xs:element ref="lessThan"/>
+			</xs:choice>
+			<xs:group ref="expressionClass" minOccurs="2" maxOccurs="2"/>
+		</xs:sequence>
+	</xs:group>
+	<xs:group name="testThenClass">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				Group the test condition and the program to execute when that condition evaluates as true.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:element name="test">
+				<xs:complexType>
+					<xs:sequence>
+						<xs:group ref="expressionClass"/>
+					</xs:sequence>
+				</xs:complexType>
+			</xs:element>
+			<xs:element name="then">
+				<xs:complexType>
+					<xs:sequence>
+						<xs:element ref="program"/>
+					</xs:sequence>
+				</xs:complexType>
+			</xs:element>
+		</xs:sequence>
+	</xs:group>
+	<xs:group name="unaryOpClass">
+		<xs:annotation>
+			<xs:documentation>
+				Operator which expects exactly one argument expression
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:choice>
+				<xs:element ref="absval"/>
+				<xs:element ref="conjugate"/>
+				<xs:element ref="factorial"/>
+				<xs:element ref="neg"/>
+				<xs:element ref="not"/>
+				<xs:element ref="sqrt"/>
+				<xs:element ref="transpose"/>
+				<xs:element ref="vectorize"/>
+				<xs:element ref="vectorSum"/>
+				<xs:element ref="determinant"/>
+				<xs:element ref="percent"/>
+				<xs:element ref="functionDerivative"/>
+				<xs:element ref="degree_op"/>
+			</xs:choice>
+			<xs:group ref="expressionClass"/>
+		</xs:sequence>
+	</xs:group>
+	<xs:group name="valueClass">
+		<xs:annotation>
+			<xs:documentation>
+				Literal value representation, including united values
+			</xs:documentation>
+		</xs:annotation>
+		<xs:choice>
+			<xs:group ref="baseValueClass"/>
+			<xs:element ref="unitedValue"/>
+			<xs:element ref="ComboBoxControl"/>
+			<xs:element ref="ListBoxScriptableControl"/>
+			<xs:element ref="CheckBoxScriptableControl"/>
+			<xs:element ref="TextBoxScriptableControl"/>
+			<xs:element ref="RadioButtonScriptableControl"/>
+			<xs:element ref="ButtonScriptableControl"/>
+			<xs:element ref="SliderScriptableControl"/>
+		</xs:choice>
+	</xs:group>
+	<xs:attributeGroup name="exprElementAttrs">
+		<xs:annotation>
+			<xs:documentation>
+				Attributes for expression elements, to be used by exprElementType and any other element which cannot derive from exprElementType due to differing content requirements.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:attribute name="expr-id" type="xs:nonNegativeInteger" use="optional"/>
+	</xs:attributeGroup>
+	<xs:attributeGroup name="fontAttrsVariable">
+		<xs:annotation>
+			<xs:documentation>
+				Font attribute, with a default value of MATH_VARIABLE_FONT (0).
+			</xs:documentation>
+		</xs:annotation>
+		<xs:attribute name="font" type="xs:unsignedByte" use="optional" default="0"/>
+	</xs:attributeGroup>
+	<xs:attributeGroup name="fontAttrsConstant">
+		<xs:annotation>
+			<xs:documentation>
+				Font attribute, with a default value of MATH_CONSTANT_FONT (1).
+			</xs:documentation>
+		</xs:annotation>
+		<xs:attribute name="font" type="xs:unsignedByte" use="optional" default="1"/>
+	</xs:attributeGroup>
+	<xs:attributeGroup name="wrappingOperatorAttr">
+		<xs:annotation>
+			<xs:documentation>
+				Attributes for binary operator nodes to wrapp\ line break the equation at.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:attribute name="split" type="xs:boolean" use="optional" default="false"/>
+	</xs:attributeGroup>
+	<xs:complexType name="exprElementType">
+		<xs:annotation>
+			<xs:documentation>
+				Base type for expression elements
+			</xs:documentation>
+		</xs:annotation>
+		<xs:attributeGroup ref="exprElementAttrs"/>
+	</xs:complexType>
+	<xs:complexType name="annotType">
+		<xs:sequence>
+			<xs:group ref="p:annotClass"/>
+			<xs:group ref="expressionClass"/>
+		</xs:sequence>
+	</xs:complexType>
+	<xs:complexType name="expressionClassType">
+		<xs:group ref="expressionClass"/>
+	</xs:complexType>
+	<xs:complexType name="fontableOpType">
+		<xs:complexContent>
+			<xs:extension base="exprElementType">
+				<xs:attributeGroup ref="fontAttrsVariable"/>
+			</xs:extension>
+		</xs:complexContent>
+	</xs:complexType>
+	<xs:complexType name="solveTerminatorType">
+		<xs:complexContent>
+			<xs:extension base="fontableOpType">
+				<xs:attribute name="auto-method" type="xs:boolean" use="optional" default="true"/>
+				<xs:attribute name="method" use="optional" default="conjugate">
+					<xs:simpleType>
+						<xs:restriction base="xs:string">
+							<xs:enumeration value="linear"/>
+							<xs:enumeration value="conjugate"/>
+							<xs:enumeration value="newton"/>
+							<xs:enumeration value="quadratic"/>
+							<xs:enumeration value="levenberg"/>
+						</xs:restriction>
+					</xs:simpleType>
+				</xs:attribute>
+				<xs:attribute name="derivative-estimation" use="optional" default="central">
+					<xs:simpleType>
+						<xs:restriction base="xs:string">
+							<xs:enumeration value="central"/>
+							<xs:enumeration value="forward"/>
+						</xs:restriction>
+					</xs:simpleType>
+				</xs:attribute>
+				<xs:attribute name="variable-estimation" use="optional" default="tangent">
+					<xs:simpleType>
+						<xs:restriction base="xs:string">
+							<xs:enumeration value="tangent"/>
+							<xs:enumeration value="quadratic"/>
+						</xs:restriction>
+					</xs:simpleType>
+				</xs:attribute>
+				<xs:attribute name="linear-check" type="xs:boolean" use="optional" default="false"/>
+				<xs:attribute name="multistart" type="xs:boolean" use="optional" default="false"/>
+				<xs:attribute name="evolutionary" type="xs:boolean" use="optional" default="false"/>
+			</xs:extension>
+		</xs:complexContent>
+	</xs:complexType>
+	<xs:simpleType name="baseType" final="restriction">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="2"/>
+			<xs:enumeration value="8"/>
+			<xs:enumeration value="10"/>
+			<xs:enumeration value="16"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="binaryItemIDType">
+		<xs:restriction base="xs:nonNegativeInteger"/>
+	</xs:simpleType>
+	<xs:simpleType name="fixityType">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="infix"/>
+			<xs:enumeration value="prefix"/>
+			<xs:enumeration value="postfix"/>
+			<xs:enumeration value="tree"/>
+			<xs:enumeration value="define"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="idLabelType">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				Label for an identifier (which has a list of labels)
+			</xs:documentation>
+		</xs:annotation>
+		<xs:restriction base="xs:token">
+			<xs:pattern value="[^ ]+"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="numberType">
+		<xs:restriction base="xs:string">
+			<xs:minLength value="1"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="integralAlgorithmType">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="equal-interval"/>
+			<xs:enumeration value="adaptive"/>
+			<xs:enumeration value="infinite"/>
+			<xs:enumeration value="oscillating"/>
+			<xs:enumeration value="limit-end-points"/>
+			<xs:enumeration value="romberg"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="symEvalStyleType">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="default"/>
+			<xs:enumeration value="right-arrow"/>
+			<xs:enumeration value="equals"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="multStyleType">
+		<xs:annotation>
+			<xs:documentation>
+				Multiplication styles
+			</xs:documentation>
+		</xs:annotation>
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="default"/>
+			<xs:enumeration value="auto-select"/>
+			<xs:enumeration value="dot"/>
+			<xs:enumeration value="narrow-dot"/>
+			<xs:enumeration value="large-dot"/>
+			<xs:enumeration value="x"/>
+			<xs:enumeration value="thin-space"/>
+			<xs:enumeration value="no-space"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="pdeSolveMethodType">
+		<xs:annotation>
+			<xs:documentation>
+				Shared by pdeSolve,numol's
+			</xs:documentation>
+		</xs:annotation>
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="polynomial"/>
+			<xs:enumeration value="central-diff"/>
+			<xs:enumeration value="5-pt-diff"/>
+			<xs:enumeration value="r-5-pt-diff"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="tableCoordinateType">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				A table coordinate specified as row,column.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:restriction base="xs:string">
+			<xs:pattern value="(0|([1-9]\d*)),(0|([1-9]\d*))"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="tableSizeType">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				The size of a table specified as rows,columns.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:restriction base="xs:string">
+			<xs:pattern value="(0,0)|([1-9]\d*,[1-9]\d*)"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:element name="absval">
+		<xs:annotation>
+			<xs:documentation>
+				Absolute value operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="and" type="exprElementType">
+		<xs:annotation>
+			<xs:documentation>
+				Logical AND operator
+			</xs:documentation>
+		</xs:annotation>
+	</xs:element>
+	<xs:element name="apply">
+		<xs:annotation>
+			<xs:documentation>
+				Function/operator application
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:choice>
+						<xs:group ref="functionApplicationClass"/>
+						<xs:group ref="binaryOpClass"/>
+						<xs:group ref="unaryOpClass"/>
+						<xs:group ref="lambdaOpClass"/>
+					</xs:choice>
+					<xs:attribute name="fixity" type="fixityType" use="optional"/>
+					<xs:attribute name="unpaired" type="xs:boolean" use="optional" default="false"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="boundVars">
+		<xs:complexType>
+			<xs:group ref="expressionClass" maxOccurs="unbounded"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="branch">
+		<xs:annotation>
+			<xs:documentation>
+				Logical program branch
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:sequence/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="break" type="exprElementType">
+		<xs:annotation>
+			<xs:documentation>
+				Loop break flow-of-control construct
+			</xs:documentation>
+		</xs:annotation>
+	</xs:element>
+	<xs:element name="chem">
+		<xs:annotation>
+			<xs:documentation>
+				Chemical notation
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:group ref="expressionClass"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="circconvolution">
+		<xs:annotation>
+			<xs:documentation>
+				Circular convolution operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="command">
+		<xs:annotation>
+			<xs:documentation>
+				Mathcad symbolic commands names and parameters
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:sequence>
+				<xs:group ref="expressionClass" maxOccurs="2"/>
+			</xs:sequence>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="complex" nillable="false">
+		<xs:annotation>
+			<xs:documentation>
+				Complex number value type
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:element ref="real" minOccurs="0"/>
+						<xs:element ref="imag" minOccurs="0"/>
+					</xs:sequence>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="component">
+		<xs:complexType>
+			<xs:attribute name="item-idref" type="binaryItemIDType"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="conjugate">
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="continue" type="exprElementType">
+		<xs:annotation>
+			<xs:documentation>
+				Loop continuation flow-of-control construct,
+			</xs:documentation>
+		</xs:annotation>
+	</xs:element>
+	<xs:element name="convolution">
+		<xs:annotation>
+			<xs:documentation>
+				Convolution operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="crossProduct">
+		<xs:annotation>
+			<xs:documentation>
+				Crossproduct operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="define">
+		<xs:annotation>
+			<xs:documentation>
+				Normal function or variable definition
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="expressionClass"/>
+						<xs:choice>
+							<xs:group ref="expressionClass"/>
+							<xs:element ref="component"/>
+							<xs:element ref="lambda"/>
+						</xs:choice>
+					</xs:sequence>
+					<xs:attribute name="warning" type="xs:string" use="optional"/>
+					<xs:attribute name="style" use="optional" default="default">
+						<xs:simpleType>
+							<xs:restriction base="xs:string">
+								<xs:enumeration value="default"/>
+								<xs:enumeration value="colon-equal"/>
+								<xs:enumeration value="equal"/>
+							</xs:restriction>
+						</xs:simpleType>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="degree_op">
+		<xs:annotation>
+			<xs:documentation>
+				Degree operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="denominator">
+		<xs:complexType>
+			<xs:group ref="expressionClass"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="derivative">
+		<xs:annotation>
+			<xs:documentation>
+				Derivative operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="partDerivative">
+		<xs:annotation>
+			<xs:documentation>
+				Partial derivative operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="determinant">
+		<xs:annotation>
+			<xs:documentation>
+				Determinant
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="div">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				Division operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:attribute name="inline" type="xs:boolean" use="optional" default="false"/>
+			<xs:attributeGroup ref="wrappingOperatorAttr"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="elementOf">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				is-element-of operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="equal">
+		<xs:annotation>
+			<xs:documentation>
+				is-equal operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:attribute name="style" use="optional" default="default">
+				<xs:simpleType>
+					<xs:restriction base="xs:string">
+						<xs:enumeration value="default"/>
+						<xs:enumeration value="bold-equal"/>
+						<xs:enumeration value="equal"/>
+					</xs:restriction>
+				</xs:simpleType>
+			</xs:attribute>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="eval">
+		<xs:annotation>
+			<xs:documentation>
+				Numeric evaluation
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="expressionClass"/>
+						<xs:element name="unitOverride" minOccurs="0">
+							<xs:complexType>
+								<xs:group ref="expressionClass"/>
+							</xs:complexType>
+						</xs:element>
+						<xs:element ref="result" minOccurs="0"/>
+					</xs:sequence>
+					<xs:attribute name="resultMultiplicationStyle" type="multStyleType" use="optional" default="auto-select"/>
+					<xs:attribute name="placeholderMultiplicationStyle" type="multStyleType" use="optional" default="auto-select"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="factorial">
+		<xs:annotation>
+			<xs:documentation>
+				Factorial operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="for">
+		<xs:annotation>
+			<xs:documentation>
+				For loop specifier. First child is the looping variable. Second is the looping range. Third child is the loop body expression.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="expressionClass"/>
+						<xs:group ref="expressionClass"/>
+						<xs:group ref="expressionClass"/>
+					</xs:sequence>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="function">
+		<xs:annotation>
+			<xs:documentation>
+				Function specifier used in definitions.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="expressionClass"/>
+						<xs:element ref="boundVars"/>
+					</xs:sequence>
+					<xs:attribute name="unpaired" type="xs:boolean" use="optional" default="false"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="functionDerivative">
+		<xs:annotation>
+			<xs:documentation>
+				Function derivative, frequently represented as a prime suffix on a function name i.e. f'
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="functionValue">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				Function that is the value of an identifier or the result of an evaluation. This representation is not sufficient to re-create the actual function value, but can re-create what is displayed as a result.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:attributeGroup ref="exprElementAttrs"/>
+			<xs:attribute name="description" type="xs:string" use="required">
+				<xs:annotation>
+					<xs:documentation xml:lang="en-US">
+						Text description of the function value, which may just be a name, or perhaps a signature. This is what is currently displayed to the user as a string when this function value is in a result.
+					</xs:documentation>
+				</xs:annotation>
+			</xs:attribute>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="genfit">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="fontableOpType">
+					<xs:attribute name="method" use="required">
+						<xs:simpleType>
+							<xs:restriction base="xs:string">
+								<xs:enumeration value="levenberg-marquardt"/>
+								<xs:enumeration value="optimized levenberg-marquardt"/>
+							</xs:restriction>
+						</xs:simpleType>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="globalDefine">
+		<xs:annotation>
+			<xs:documentation>
+				Global definition operator (triple-equals)
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence minOccurs="2" maxOccurs="2">
+						<xs:group ref="expressionClass"/>
+					</xs:sequence>
+					<xs:attribute name="style" use="optional" default="default">
+						<xs:simpleType>
+							<xs:restriction base="xs:string">
+								<xs:enumeration value="default"/>
+								<xs:enumeration value="equal"/>
+								<xs:enumeration value="triple-equal"/>
+							</xs:restriction>
+						</xs:simpleType>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="greaterOrEqual">
+		<xs:annotation>
+			<xs:documentation>
+				Greater-than-or-equa operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="greaterThan">
+		<xs:annotation>
+			<xs:documentation>
+				Greater-than operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="id">
+		<xs:annotation>
+			<xs:documentation>
+				Reusable generic identifier element
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType mixed="true">
+			<xs:sequence>
+				<xs:any namespace="http://schemas.microsoft.com/winfx/2006/xaml/presentation" processContents="skip" minOccurs="0"/>
+				<!--expected Span element wpf Xaml serialization/>-->
+			</xs:sequence>
+			<xs:attributeGroup ref="fontAttrsVariable"/>
+			<xs:attributeGroup ref="exprElementAttrs"/>
+			<xs:attribute name="module" type="xs:string" use="optional"/>
+			<xs:attribute ref="xml:space"/>
+			<xs:attribute name="label">
+				<xs:annotation>
+					<xs:documentation xml:lang="en-US">
+						Deprecated. Replaced by labels attribute in Prime 2.0.
+					</xs:documentation>
+					<xs:documentation xml:lang="en-US">
+						Used by Prime 1.0 schema. This label attribute still exists because we haven't determined how to deal w/ schema changes in Prime 2.0 in order to support reading files from previous versions. When we do, this attribute should be removed.
+					</xs:documentation>
+				</xs:annotation>
+				<xs:simpleType>
+					<xs:restriction base="xs:string">
+						<xs:enumeration value="Unit"/>
+						<xs:enumeration value="Variable"/>
+						<xs:enumeration value="Constant"/>
+						<xs:enumeration value="Function"/>
+						<xs:enumeration value="System"/>
+						<xs:enumeration value="Keyword"/>
+						<xs:enumeration value="None"/>
+					</xs:restriction>
+				</xs:simpleType>
+			</xs:attribute>
+			<xs:attribute name="labels">
+				<xs:annotation>
+					<xs:documentation xml:lang="en-US">
+						Space separated list of labels of this identifier
+					</xs:documentation>
+				</xs:annotation>
+				<xs:simpleType>
+					<xs:list itemType="idLabelType"/>
+				</xs:simpleType>
+			</xs:attribute>
+			<xs:attribute name="algorithm"/>
+			<xs:attribute name="label-is-contextual" type="xs:boolean" default="false">
+				<xs:annotation>
+					<xs:documentation xml:lang="en-US">
+						If true the labels attribute was determined and set based on the context it was calculated in. The label(s) were not specified by the user.
+					</xs:documentation>
+				</xs:annotation>
+			</xs:attribute>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="if">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				If operator, if-test-then-op-{elseif-test-then-op}...-else-op
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="testThenClass"/>
+						<xs:choice>
+							<xs:element name="elseif" minOccurs="0" maxOccurs="unbounded">
+								<xs:complexType>
+									<xs:sequence>
+										<xs:group ref="testThenClass"/>
+									</xs:sequence>
+								</xs:complexType>
+							</xs:element>
+							<xs:element name="alsoif" minOccurs="0" maxOccurs="unbounded">
+								<xs:complexType>
+									<xs:sequence>
+										<xs:group ref="testThenClass"/>
+									</xs:sequence>
+								</xs:complexType>
+							</xs:element>
+						</xs:choice>
+						<xs:element name="else" minOccurs="0">
+							<xs:complexType>
+								<xs:sequence>
+									<xs:element ref="program"/>
+								</xs:sequence>
+							</xs:complexType>
+						</xs:element>
+					</xs:sequence>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="imag">
+		<xs:complexType>
+			<xs:simpleContent>
+				<xs:extension base="numberType">
+					<xs:attribute name="base" type="baseType" use="optional" default="10"/>
+					<xs:attribute name="symbol" use="optional" default="i">
+						<xs:simpleType>
+							<xs:restriction base="xs:string">
+								<xs:enumeration value="i"/>
+								<xs:enumeration value="j"/>
+							</xs:restriction>
+						</xs:simpleType>
+					</xs:attribute>
+					<xs:attributeGroup ref="fontAttrsConstant"/>
+					<xs:attributeGroup ref="exprElementAttrs"/>
+				</xs:extension>
+			</xs:simpleContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="indexer">
+		<xs:annotation>
+			<xs:documentation>
+				Matrix/array indexer
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="inputs">
+		<xs:complexType>
+			<xs:group ref="expressionClass"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="integral">
+		<xs:annotation>
+			<xs:documentation>
+				Definite integral
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:attribute name="algorithm" type="integralAlgorithmType" use="optional" default="adaptive">
+				<xs:annotation>
+					<xs:documentation>
+						Method of integration
+					</xs:documentation>
+				</xs:annotation>
+			</xs:attribute>
+			<xs:attribute name="auto-algorithm" type="xs:boolean" use="optional" default="true"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="degree">
+		<xs:annotation>
+			<xs:documentation>
+				degree of derivative used for derivative and partial derivative
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:sequence>
+				<xs:group ref="expressionClass"/>
+			</xs:sequence>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="algorithm"/>
+	<xs:element name="lambda">
+		<xs:annotation>
+			<xs:documentation>
+				Function abstraction (unnamed function)
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:sequence>
+				<xs:element ref="boundVars"/>
+				<xs:group ref="expressionClass"/>
+			</xs:sequence>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="lessOrEqual">
+		<xs:annotation>
+			<xs:documentation>
+				Less-than or equal operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="lessThan">
+		<xs:annotation>
+			<xs:documentation>
+				Less-than operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="limit">
+		<xs:annotation>
+			<xs:documentation>
+				Limit operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:attribute name="direction" use="optional">
+				<xs:annotation>
+					<xs:documentation xml:lang="en">
+						Specifies limit taken from the left or right. If omitted, represents a bidirectional limit
+					</xs:documentation>
+				</xs:annotation>
+				<xs:simpleType>
+					<xs:restriction base="xs:string">
+						<xs:enumeration value="left"/>
+						<xs:enumeration value="right"/>
+					</xs:restriction>
+				</xs:simpleType>
+			</xs:attribute>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="localDefine">
+		<xs:annotation>
+			<xs:documentation>
+				Assignment expression
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:group ref="expressionClass" minOccurs="2" maxOccurs="2"/>
+					<xs:attribute name="style" use="optional" default="default">
+						<xs:simpleType>
+							<xs:restriction base="xs:string">
+								<xs:enumeration value="default"/>
+								<xs:enumeration value="left-arrow"/>
+								<xs:enumeration value="equal"/>
+							</xs:restriction>
+						</xs:simpleType>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="log"/>
+	<xs:element name="matcol">
+		<xs:annotation>
+			<xs:documentation>
+				Matrix column operator
+			</xs:documentation>
+		</xs:annotation>
+	</xs:element>
+	<xs:element name="matrow">
+		<xs:annotation>
+			<xs:documentation>
+				Matrix row operator
+			</xs:documentation>
+		</xs:annotation>
+	</xs:element>
+	<xs:element name="Trace2dResult" type="Trace2dResultType"/>
+	<xs:complexType name="Trace2dResultType">
+		<xs:annotation>
+			<xs:documentation>
+				Trace reduced result node of 2d Plot.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:element name="RangeInfo" type="AxisInfoType"/>
+			<xs:element name="ResultInfo" type="AxisInfoType"/>
+			<xs:element name="Data">
+				<xs:annotation>
+					<xs:documentation>
+						holds the data points of the trace for each axis in separate node.
+					</xs:documentation>
+				</xs:annotation>
+				<xs:complexType>
+					<xs:sequence>
+						<xs:element name="RangePoints">
+							<xs:complexType>
+								<xs:sequence>
+									<xs:element ref="DataVectors"/>
+								</xs:sequence>
+							</xs:complexType>
+						</xs:element>
+						<xs:element name="ResultPoints">
+							<xs:complexType>
+								<xs:sequence>
+									<xs:element ref="DataVectors"/>
+								</xs:sequence>
+							</xs:complexType>
+						</xs:element>
+					</xs:sequence>
+				</xs:complexType>
+			</xs:element>
+		</xs:sequence>
+		<xs:attribute name="TraceType" type="TraceResultTypeEnum" use="required"/>
+	</xs:complexType>
+	<xs:simpleType name="TraceResultTypeEnum">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="Vector"/>
+			<xs:enumeration value="Parametric"/>
+			<xs:enumeration value="Real"/>
+			<xs:enumeration value="Range"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:complexType name="AxisInfoType">
+		<xs:annotation>
+			<xs:documentation>
+				Axis specific information for 2d plot trace result: units(scaling) and min and max boundary values of coordinates related to this dimention.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<!--Units-->
+			<xs:element ref="u:unitMonomial" minOccurs="0" maxOccurs="1"/>
+		</xs:sequence>
+		<xs:attribute name="Max" type="xs:double" use="required"/>
+		<xs:attribute name="Min" type="xs:double" use="required"/>
+	</xs:complexType>
+	<xs:attributeGroup name="DataVectorAttributes">
+		<xs:attribute name="Count" type="xs:positiveInteger" use="required"/>
+		<xs:attribute name="ValuesType" type="ValuesTypeEnum" use="required"/>
+		<xs:attribute name="VectorLength" type="xs:positiveInteger" use="required"/>
+		<xs:attribute name="VectorsType" type="VectorsTypeEnum" use="required"/>
+	</xs:attributeGroup>
+	<xs:element name="DataVectors" type="DataVectorsType"/>
+	<xs:complexType name="DataVectorsType">
+		<xs:annotation>
+			<xs:documentation>
+				Sequence of vectors which represent result of plot trace in one dimension. Each vector represented by list of strings or list of doubles. All result values currently must be of same type all strings or all doubles. The vectors are serializaed in Json format for example: list with 2 numeric vectors: [[1,3.6,7], [NaN,56,-90.7]] list with single strings vector: [["a","label","c"]]
+			</xs:documentation>
+		</xs:annotation>
+		<xs:simpleContent>
+			<xs:extension base="xs:string">
+				<xs:attributeGroup ref="DataVectorAttributes"/>
+				<!-- we could write data facet patern to validate content string structure -->
+			</xs:extension>
+		</xs:simpleContent>
+	</xs:complexType>
+	<xs:simpleType name="VectorsTypeEnum">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="Rows"/>
+			<xs:enumeration value="Columns"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="ValuesTypeEnum">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="Numeric"/>
+			<xs:enumeration value="String"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:element name="matrix">
+		<xs:annotation>
+			<xs:documentation>
+				Matrix definition.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:element name="display" minOccurs="0">
+							<xs:annotation>
+								<xs:documentation xml:lang="en-US">
+									The display viewport on the matrix, if not present then the entire matrix should be displayed
+								</xs:documentation>
+							</xs:annotation>
+							<xs:complexType>
+								<xs:attribute name="offset" type="tableCoordinateType" use="optional">
+									<xs:annotation>
+										<xs:documentation xml:lang="en-US">
+											The 0-based position (row,column) of the element in the top left corner of the display window If the matrix contains elements to fill the display window with that element in the top left. Otherwise the window will be shifted to be filled, and the element in the top left adjusted accordingly. If net present, then the display offset should be (0,0).
+										</xs:documentation>
+									</xs:annotation>
+								</xs:attribute>
+								<xs:attribute name="size" type="tableSizeType" use="optional">
+									<xs:annotation>
+										<xs:documentation xml:lang="en-US">
+											Size (rows,columns) of the maximum display window on the matrix. If the matrix has more rows or more columns some elements will not be displayed.
+										</xs:documentation>
+									</xs:annotation>
+								</xs:attribute>
+							</xs:complexType>
+						</xs:element>
+						<!-- When generating data object from this schema (using xsd.exe tool), expressionClass below will be changed to valueClass to avoid circular references.
+                                                The EXACT XPath to the below expressionClass group is used in the math50.xslt so if the location of this group is changed then the math50.xslt needs 
+                                                to be updated so that data object generation will not fail. -->
+						<xs:group ref="expressionClass" maxOccurs="unbounded"/>
+					</xs:sequence>
+					<xs:attribute name="rows" type="xs:integer" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								Specifies number of rows contained in the matrix. This attribute is optional, since the number of rows can be inferred from the markup.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="cols" type="xs:integer" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								Number of columns in the matrix. Although not specified in the schema, each row must have the same number of columns.
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="ComboBoxControl" type="ComboBoxControlType"/>
+	<xs:complexType name="ComboBoxControlType">
+		<xs:annotation>
+			<xs:documentation>
+				Represents Math node of ComboBoxControl inside an equation. The control allows users easy switching between predefined sets of united values. The sets are interchangeable so are of same ste size and corresponding values have same units. Though ComboBoxControlType keeps all sets of values, related units and currently selected set's id. With additional representation and structure info.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:element name="ComboBoxRowNames" minOccurs="0" maxOccurs="1">
+				<xs:annotation>
+					<xs:documentation>
+						List of string representing title for each interchangeable Set of values - aka row. - number of titles should match number of rows in table
+					</xs:documentation>
+				</xs:annotation>
+				<xs:complexType>
+					<xs:sequence>
+						<xs:element name="rowName" maxOccurs="unbounded" type="xs:string"/>
+					</xs:sequence>
+				</xs:complexType>
+			</xs:element>
+			<xs:element name="ComboBoxScaleFactors" minOccurs="0" maxOccurs="1" type="ComboBoxScaleFactorsType">
+				<xs:annotation>
+					<xs:documentation>
+						List of ScaledFactor per value in named Set record - aka ComboBox row. Values in same column share same unit for all Set records (rows). Number of ScaleFactors (units) in sequence should match number of columns in ComboBox values Table.
+					</xs:documentation>
+				</xs:annotation>
+			</xs:element>
+			<xs:element name="ComboBoxValues" minOccurs="0" maxOccurs="1" type="ComboBoxValuesType">
+				<xs:annotation>
+					<xs:documentation>
+						Represent all values in ComboBox table, total number of values is as rows*cols. The values concatenated by rows in sequence
+					</xs:documentation>
+				</xs:annotation>
+			</xs:element>
+		</xs:sequence>
+		<xs:attribute name="rows" type="xs:integer" use="required">
+			<xs:annotation>
+				<xs:documentation>
+					Number of rows in the values table. Also number of RowNames should match number of rows. Although not specified in the schema, each row must have the same number of rows.
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="cols" type="xs:integer" use="required">
+			<xs:annotation>
+				<xs:documentation>
+					Number of columns in the values table. Also number of Units should match number of value columns, each value in n-th column should be scaled by corresponding n-th ScaleFactor. Although not specified in the schema, each row must have the same number of columns.
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="SelectedRow" type="xs:integer" use="optional" default="0">
+			<xs:annotation>
+				<xs:documentation>
+					Retains the selected row state of comboBox - the selected row values are the actual values used in equation calculation, while others are sustained for ease of user switching
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="ComboBoxPrefix" type="xs:string" use="optional" default="">
+			<xs:annotation>
+				<xs:documentation>
+					The prefix of of each rowName, when the row names are displayed on screen as ComboBox dropdown items, to allow switching to actual set of values defined by rows.
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+	</xs:complexType>
+	<xs:complexType name="ComboBoxScaleFactorsType">
+		<xs:annotation>
+			<xs:documentation>
+				Type for Scale Factor List (units) of ComboBoxControl. Defined as separate type to force proper naming while data objects generation with xsd tool
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:group ref="expressionClass" maxOccurs="unbounded"/>
+		</xs:sequence>
+	</xs:complexType>
+	<xs:complexType name="ComboBoxValuesType">
+		<xs:annotation>
+			<xs:documentation>
+				Type for Values Table of ComboBoxControl, organized as List. Defined as separate type to force proper naming while data objects generation with xsd tool
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:group ref="expressionClass" maxOccurs="unbounded"/>
+		</xs:sequence>
+	</xs:complexType>
+	<xs:element name="ListBoxScriptableControl">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="InputScriptableControlType">
+					<xs:attribute name="Sort" type="xs:boolean" use="optional" default="false">
+						<xs:annotation>
+							<xs:documentation>
+								sort
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="FlowDirection" type="flowDirection" use="optional" default="LeftToRight">
+						<xs:annotation>
+							<xs:documentation>
+								flow Direction
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="CheckBoxScriptableControl">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="InputScriptableControlType">
+					<xs:attribute name="FlowDirection" type="flowDirection" use="optional" default="LeftToRight">
+						<xs:annotation>
+							<xs:documentation>
+								flow Direction
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="TextBoxScriptableControl">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="InputScriptableControlType">
+					<xs:attribute name="TextAlignment" type="textAlignment" use="optional" default="Left">
+						<xs:annotation>
+							<xs:documentation>
+								Text Alignment
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="AcceptsReturn" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								Accepts Return - multi-lines
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="ReadOnly" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								read only text box
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="Border" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								Border
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="ButtonScriptableControl">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="InputScriptableControlType"/>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="SliderScriptableControl">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="InputScriptableControlType">
+					<xs:attribute name="Orientation" type="orientation" use="optional" default="Horizontal">
+						<xs:annotation>
+							<xs:documentation>
+								Orientation
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="Minimum" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								Minimum
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="Maximum" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								Maximum
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+                    <xs:attribute name="ShowMinMax" type="xs:string" use="optional">
+                        <xs:annotation>
+                            <xs:documentation>
+                                ShowMinMax
+                            </xs:documentation>
+                        </xs:annotation>
+                    </xs:attribute>
+                    <xs:attribute name="Invert" type="xs:string" use="optional">
+                        <xs:annotation>
+                            <xs:documentation>
+                                Invert
+                            </xs:documentation>
+                        </xs:annotation>
+                    </xs:attribute>
+					<xs:attribute name="TickPlacement" type="tickPlacement" use="optional" default="None">
+						<xs:annotation>
+							<xs:documentation>
+								TickPlacement
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="TickFrequency" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								TickFrequency
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="IsSnapToTickEnabled" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								IsSnapToTickEnabled
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="Border" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								Border
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="LargeChange" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								LargeChange
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="SmallChange" type="xs:string" use="optional">
+						<xs:annotation>
+							<xs:documentation>
+								SmallChange
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="RadioButtonScriptableControl">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="InputScriptableControlType">
+					<xs:attribute name="FlowDirection" type="flowDirection" use="optional" default="LeftToRight">
+						<xs:annotation>
+							<xs:documentation>
+								flow Direction
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+					<xs:attribute name="Orientation" type="orientation" use="optional" default="Vertical">
+						<xs:annotation>
+							<xs:documentation>
+								Orientation
+							</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:complexType name="InputScriptableControlType">
+		<xs:annotation>
+			<xs:documentation>
+				Represents Math node of ListBox Scriptable Control inside an equation. The control allows users easy switching between predefined sets of united values. The sets are interchangeable so are of same ste size and corresponding values have same units. Though ListBoxScriptableControlType keeps all sets of values, related units and currently selected set's id. With additional representation and structure info.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:sequence>
+			<xs:element name="vals" minOccurs="0" maxOccurs="1">
+				<xs:annotation>
+					<xs:documentation>
+						last known good values shown by the control
+					</xs:documentation>
+				</xs:annotation>
+				<xs:complexType>
+					<xs:sequence>
+						<xs:element name="val" maxOccurs="unbounded" type="xs:string"/>
+					</xs:sequence>
+				</xs:complexType>
+			</xs:element>
+			<xs:element name="calcs" minOccurs="0" maxOccurs="1">
+				<xs:annotation>
+					<xs:documentation>
+						last known good calculated result from the script based on the inputs
+					</xs:documentation>
+				</xs:annotation>
+				<xs:complexType>
+					<xs:sequence>
+						<xs:element name="calc" minOccurs="0" maxOccurs="unbounded" type="xs:string"/>
+					</xs:sequence>
+				</xs:complexType>
+			</xs:element>
+			<xs:element name="PiggybackNode" minOccurs="0" maxOccurs="1">
+				<xs:annotation>
+					<xs:documentation>
+						add the input field as a piggyback to the master eq
+					</xs:documentation>
+				</xs:annotation>
+				<xs:complexType>
+					<xs:sequence>
+						<xs:element name="inputControlInputField" minOccurs="0" maxOccurs="1">
+							<xs:annotation>
+								<xs:documentation>
+									inputControlInputField definition.
+								</xs:documentation>
+							</xs:annotation>
+							<xs:complexType>
+								<xs:complexContent>
+									<xs:extension base="exprElementType">
+										<xs:group ref="expressionClass" maxOccurs="unbounded"/>
+										<xs:attribute name="rows" type="xs:integer" use="optional">
+											<xs:annotation>
+												<xs:documentation>
+													Specifies number of rows contained in the matrix. This attribute is optional, since the number of rows can be inferred from the markup.
+												</xs:documentation>
+											</xs:annotation>
+										</xs:attribute>
+										<xs:attribute name="cols" type="xs:integer" use="optional">
+											<xs:annotation>
+												<xs:documentation>
+													Number of columns in the matrix. Although not specified in the schema, each row must have the same number of columns.
+												</xs:documentation>
+											</xs:annotation>
+										</xs:attribute>
+									</xs:extension>
+								</xs:complexContent>
+							</xs:complexType>
+						</xs:element>
+					</xs:sequence>
+				</xs:complexType>
+			</xs:element>
+		</xs:sequence>
+		<xs:attribute name="SelectedIndex" type="xs:double" use="optional" default="0">
+			<xs:annotation>
+				<xs:documentation>
+					Retains the selected row index of listBox - the selected row values are the actual values used in equation calculation, while others are sustained for ease of user switching
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="FontSize" type="xs:double" use="optional" default="14">
+			<xs:annotation>
+				<xs:documentation>
+					font size
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="Count" type="xs:integer" use="optional" default="0">
+			<xs:annotation>
+				<xs:documentation>
+					Retains the length of the Values in list box/Radio is the length of the list in the other controls is 1
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="Width" type="xs:integer" use="optional" default="0">
+			<xs:annotation>
+				<xs:documentation>
+					Width
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="Height" type="xs:integer" use="optional" default="0">
+			<xs:annotation>
+				<xs:documentation>
+					Height
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="EngineType" use="optional" default="DefaultScript">
+			<xs:annotation>
+				<xs:documentation>
+					Retains the selected row state of comboBox - the selected row values are the actual values used in equation calculation, while others are sustained for ease of user switching
+				</xs:documentation>
+			</xs:annotation>
+			<xs:simpleType>
+				<xs:restriction base="xs:string">
+					<xs:enumeration value="VBScript"/>
+					<xs:enumeration value="JScript"/>
+					<xs:enumeration value="Python"/>
+					<xs:enumeration value="DefaultScript"/>
+				</xs:restriction>
+			</xs:simpleType>
+		</xs:attribute>
+		<xs:attribute name="Script" type="xs:string" use="optional">
+			<xs:annotation>
+				<xs:documentation>
+					user script
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="RL" type="xs:string" use="optional">
+			<xs:annotation>
+				<xs:documentation>
+					control RL
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="ScriptObjectControlName" type="xs:string" use="optional" default="">
+			<xs:annotation>
+				<xs:documentation>
+					the name of the control from the user script
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="Foreground" type="xs:string" use="optional">
+			<xs:annotation>
+				<xs:documentation>
+					the Fore Color
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="Background" type="xs:string" use="optional">
+			<xs:annotation>
+				<xs:documentation>
+					the Fore Color
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="InputFieldSExpression" type="xs:string" use="optional">
+			<xs:annotation>
+				<xs:documentation>
+					Input Field SExpression
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="IsInputFieldShown" type="xs:boolean" use="optional">
+			<xs:annotation>
+				<xs:documentation>
+					Input Field shown
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="IsNeedsCalculate" type="xs:boolean" use="optional" default="false">
+			<xs:annotation>
+				<xs:documentation>
+					is script needs to run
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+		<xs:attribute name="IsEvaluation" type="xs:boolean" use="optional">
+			<xs:annotation>
+				<xs:documentation>
+					evaluate the Input Field
+				</xs:documentation>
+			</xs:annotation>
+		</xs:attribute>
+	</xs:complexType>
+	<xs:element name="minus">
+		<xs:annotation>
+			<xs:documentation>
+				Subtraction operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:attributeGroup ref="wrappingOperatorAttr"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="mixed">
+		<xs:annotation>
+			<xs:documentation>
+				Mixed number value type
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:element ref="whole"/>
+						<xs:element ref="numerator"/>
+						<xs:element ref="denominator"/>
+					</xs:sequence>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="mult">
+		<xs:annotation>
+			<xs:documentation>
+				Multiplication operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:attributeGroup ref="wrappingOperatorAttr"/>
+			<xs:attribute name="style" type="multStyleType" use="optional" default="default"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="multiDef">
+		<xs:annotation>
+			<xs:documentation>
+				Array-style definition (of multiple simultaneous expressions)
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:sequence>
+				<xs:element ref="matrix"/>
+			</xs:sequence>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="neg">
+		<xs:annotation>
+			<xs:documentation>
+				Negation operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="not">
+		<xs:annotation>
+			<xs:documentation>
+				Logical not
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="notEqual">
+		<xs:annotation>
+			<xs:documentation>
+				is-not-equal operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="nthRoot">
+		<xs:annotation>
+			<xs:documentation>
+				nthRoot operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="numerator">
+		<xs:annotation>
+			<xs:documentation>
+				Numerator of fractional part
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:group ref="expressionClass"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="or">
+		<xs:annotation>
+			<xs:documentation>
+				Logical OR operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="outputs">
+		<xs:complexType>
+			<xs:group ref="expressionClass"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="parens">
+		<xs:annotation>
+			<xs:documentation>
+				Parentheses
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:group ref="expressionClass"/>
+					<xs:attribute name="unpaired" type="xs:boolean" use="optional" default="false"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="percent">
+		<xs:annotation>
+			<xs:documentation>
+				Percent operator (%)
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="placeholder" type="exprElementType">
+		<xs:annotation>
+			<xs:documentation>
+				Undefined placeholder element
+			</xs:documentation>
+		</xs:annotation>
+	</xs:element>
+	<xs:element name="plus">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				Addition operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:attributeGroup ref="wrappingOperatorAttr"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="polyroots">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="fontableOpType">
+					<xs:attribute name="method" use="optional" default="laguerre">
+						<xs:simpleType>
+							<xs:restriction base="xs:string">
+								<xs:enumeration value="laguerre"/>
+								<xs:enumeration value="companion-matrix"/>
+							</xs:restriction>
+						</xs:simpleType>
+					</xs:attribute>
+					<xs:attribute name="userText" type="xs:string" use="optional" default="polyroots"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="pow">
+		<xs:annotation>
+			<xs:documentation>
+				Power
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="product">
+		<xs:annotation>
+			<xs:documentation>
+				Product operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="program">
+		<xs:annotation>
+			<xs:documentation xml:lang="en-US">
+				Ordered sequence of expressions
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="expressionClass" maxOccurs="unbounded"/>
+					</xs:sequence>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="provenance">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="annotType">
+					<xs:attributeGroup ref="exprElementAttrs"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="real">
+		<xs:annotation>
+			<xs:documentation>
+				Simple numeric value type
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:simpleContent>
+				<xs:extension base="numberType">
+					<xs:attributeGroup ref="fontAttrsConstant"/>
+					<xs:attributeGroup ref="exprElementAttrs"/>
+					<xs:attribute name="base" type="baseType" use="optional" default="10"/>
+				</xs:extension>
+			</xs:simpleContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="result">
+		<xs:annotation>
+			<xs:documentation>
+				Result of numeric evaluation
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:group ref="expressionClass" minOccurs="0"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="range">
+		<xs:annotation>
+			<xs:documentation>
+				Mathcad range loop
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:group ref="expressionClass" minOccurs="2" maxOccurs="2"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="return">
+		<xs:annotation>
+			<xs:documentation>
+				Returns the value of the contained expression.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="expressionClass"/>
+					</xs:sequence>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="scale">
+		<xs:annotation>
+			<xs:documentation>
+				scaling operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="sequence">
+		<xs:annotation>
+			<xs:documentation>
+				Arbitrarily long sequence of expressions.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:group ref="expressionClass" minOccurs="2" maxOccurs="unbounded"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="sqrt">
+		<xs:annotation>
+			<xs:documentation>
+				Square root operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="str">
+		<xs:annotation>
+			<xs:documentation>
+				String value stype
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:simpleContent>
+				<xs:extension base="xs:string">
+					<xs:attributeGroup ref="exprElementAttrs"/>
+					<xs:attribute ref="xml:space"/>
+				</xs:extension>
+			</xs:simpleContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="summation">
+		<xs:annotation>
+			<xs:documentation>
+				Summation operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="symEval">
+		<xs:annotation>
+			<xs:documentation>
+				Symbolic evaluation
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="expressionClass"/>
+						<xs:element ref="command" minOccurs="0" maxOccurs="unbounded"/>
+						<xs:element ref="symResult" minOccurs="0"/>
+					</xs:sequence>
+					<xs:attribute name="hide-lhs" type="xs:boolean" use="optional" default="false"/>
+					<xs:attribute name="hide-keywords" type="xs:boolean" use="optional" default="false"/>
+					<xs:attribute name="style" type="symEvalStyleType" use="optional" default="default"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="symResult">
+		<xs:annotation>
+			<xs:documentation xml:lang="en">
+				The result of a symbolic evaluation (symEval) of an expression which is another math expression.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:group ref="expressionClass"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="throw">
+		<xs:annotation>
+			<xs:documentation>
+				Throws an exception specified by the contained expression.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:sequence>
+				<xs:group ref="expressionClass"/>
+			</xs:sequence>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="transpose">
+		<xs:annotation>
+			<xs:documentation>
+				Transpose operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="tryCatch">
+		<xs:annotation>
+			<xs:documentation>
+				Try block, always followed by a catch block
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="expressionClass" minOccurs="2" maxOccurs="2"/>
+					</xs:sequence>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="vectorize">
+		<xs:annotation>
+			<xs:documentation>
+				Vectorization
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="vectorSum">
+		<xs:annotation>
+			<xs:documentation>
+				Vector sum
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="while">
+		<xs:annotation>
+			<xs:documentation>
+				While flow-of-control construct
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="expressionClass"/>
+						<xs:group ref="expressionClass"/>
+					</xs:sequence>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="whole">
+		<xs:annotation>
+			<xs:documentation>
+				Whole part
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType>
+			<xs:group ref="expressionClass"/>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="xor">
+		<xs:annotation>
+			<xs:documentation>
+				Logical XOR op
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="polar">
+		<xs:annotation>
+			<xs:documentation>
+				Polar operator. Compose complex number from modulus and angle.
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="gradient">
+		<xs:annotation>
+			<xs:documentation>
+				Gradient operator
+			</xs:documentation>
+		</xs:annotation>
+		<xs:complexType/>
+	</xs:element>
+	<xs:element name="unknownOp">
+		<xs:annotation>
+			<xs:documentation>
+				Placeholder for operator
+			</xs:documentation>
+		</xs:annotation>
+	</xs:element>
+	<xs:element name="Odesolve">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="fontableOpType">
+					<xs:attribute name="method" use="optional" default="adams/bdf (auto)">
+						<xs:simpleType>
+							<xs:restriction base="xs:string">
+								<xs:enumeration value="fixed"/>
+								<xs:enumeration value="adaptive"/>
+								<xs:enumeration value="radau"/>
+								<xs:enumeration value="adams/bdf (auto)"/>
+							</xs:restriction>
+						</xs:simpleType>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="Pdesolve">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="fontableOpType">
+					<xs:attribute name="method" use="optional" default="0">
+						<xs:simpleType>
+							<xs:restriction base="xs:string">
+								<xs:enumeration value="0"/>
+								<xs:enumeration value="1"/>
+								<xs:enumeration value="2"/>
+								<xs:enumeration value="3"/>
+							</xs:restriction>
+						</xs:simpleType>
+					</xs:attribute>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="Find">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="solveTerminatorType"/>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="Minimize">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="solveTerminatorType"/>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="Maximize">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="solveTerminatorType"/>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="Minerr">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="solveTerminatorType"/>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="numol">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="fontableOpType">
+					<xs:attribute name="method" type="pdeSolveMethodType" use="optional" default="r-5-pt-diff"/>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:element name="unitedValue">
+		<xs:complexType>
+			<xs:complexContent>
+				<xs:extension base="exprElementType">
+					<xs:sequence>
+						<xs:group ref="baseValueClass"/>
+						<xs:element ref="u:unitMonomial"/>
+					</xs:sequence>
+				</xs:extension>
+			</xs:complexContent>
+		</xs:complexType>
+	</xs:element>
+	<xs:simpleType name="flowDirection">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="LeftToRight"/>
+			<xs:enumeration value="RightToLeft"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="textAlignment">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="Left"/>
+			<xs:enumeration value="Right"/>
+			<xs:enumeration value="Center"/>
+			<xs:enumeration value="Justify"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="orientation">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="Horizontal"/>
+			<xs:enumeration value="Vertical"/>
+		</xs:restriction>
+	</xs:simpleType>
+	<xs:simpleType name="tickPlacement">
+		<xs:restriction base="xs:string">
+			<xs:enumeration value="None"/>
+			<xs:enumeration value="Both"/>
+			<xs:enumeration value="TopLeft"/>
+			<xs:enumeration value="BottomRight"/>
+		</xs:restriction>
+	</xs:simpleType>
+</xs:schema>

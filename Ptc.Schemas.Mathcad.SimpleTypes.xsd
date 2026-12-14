@@ -1,0 +1,50 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+
+<!--Revision History-->
+<!--Date		Iteration	Username    Description
+    03-Feb-2010 I03         IGAL        Created containing just the BackgroundType enum.
+    08-Feb-2011 I2-03       dkhitren	- (ver=1.2.0) bump schema version after relaese of Prime1
+    26-Mar-2012 I3-02		MSheykman	- (ver=1.3.0) bump schema version for Prime 3.0
+    05-Nov-2012	I3-10       dkhitren	Downport: (ver=1.3.1) 
+    05-Nov-2026 I12-13      adcohen		story-16674313 add gray color: (ver=1.3.2) 
+-->
+
+<xs:schema id="SimpleTypes"
+    targetNamespace="http://schemas.mathsoft.com/SimpleTypes"
+    xmlns="http://schemas.mathsoft.com/SimpleTypes"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    elementFormDefault="qualified" attributeFormDefault="unqualified"
+    version="1.3.2"
+>
+  <xs:import namespace="http://www.w3.org/XML/1998/namespace"/>
+  
+  <xs:simpleType name="BackgroundType">
+	<xs:restriction base="xs:string">
+	  <xs:enumeration value="paper">
+		<xs:annotation>
+		  <xs:documentation xml:lang="en">The background color is the color of the paper in the document</xs:documentation>
+		</xs:annotation>
+	  </xs:enumeration>
+	  <xs:enumeration value="white">
+		<xs:annotation>
+		  <xs:documentation xml:lang="en">White background</xs:documentation>
+		</xs:annotation>
+	  </xs:enumeration>
+	  <xs:enumeration value="transparent">
+		<xs:annotation>
+		  <xs:documentation xml:lang="en">Fully transparent background</xs:documentation>
+		</xs:annotation>
+	  </xs:enumeration>
+	  <xs:enumeration value="gray">
+		<xs:annotation>
+			<xs:documentation xml:lang="en">Fully gray background</xs:documentation>
+		</xs:annotation>
+	  </xs:enumeration>
+	  <xs:enumeration value="undefined">
+		<xs:annotation>
+		  <xs:documentation xml:lang="en">Background color is not defined</xs:documentation>
+		</xs:annotation>
+	  </xs:enumeration>
+	</xs:restriction>
+  </xs:simpleType>
+</xs:schema>

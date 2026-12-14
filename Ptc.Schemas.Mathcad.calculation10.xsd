@@ -1,0 +1,257 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<!--Revision History-->
+<!--Date       Iteration   Username  Description
+    22-Feb-2010  I04    ishulzinger  Added cache-worksheet attribute to calculationBehavior element - for caching include worksheets (version="1.0.1")
+    17-Jun-2010  I10    selkin       Removed unused elements.
+    08-Jul-2010  I10    ElSh         Moved "cache-worksheet" version "1.0.3"
+    18-Oct-2010  I15    ElSh         Removed unused alias to worksheet50 schema. 
+    08-Feb-2011	 I2-03	dkhitren	 (ver=1.2.0) bump schema version after relaese of Prime1
+    09-Sep-2011  I2-11  kwang	     (ver=1.2.1) Implemented B-65504, add units handling for symbolics in UI.
+    24-Oct-2011  I2-12  kwang        (ver=1.2.2) Fixed D-16335, Units n Symbolics should be Units/Constants in Symbolics.
+    05-Nov-2012	 I3-10	dkhitren	 Downport: (ver=1.3.1) 26-Mar-2012  I3-02      MSheykman     (ver=1.3.0) incremented schema version for mathcad prime 3.0.
+    14-Jan-2019  I6-04  IGAL         (ver=1.4.1) Added "symbolic-engine", SymbolicEngineType
+	05-Mar-2019  I6-06  IGAL         (ver=1.4.2) Replace SymbolicEngineType.legacy by SymbolicEngineType.unset
+    20-Oct-2024  I11-07 adcohen      (ver=1.4.3) RT-14528276 - Custom Unit System
+    05-Dec-2024  I11-09 ogeva        (ver=1.11.0) STORY-15800607: bin/oct/hex support - BinOctHex Mode.
+-->
+
+<!--
+  This schema is copied from worksheet30, with the custom unit removed. 
+-->
+<xs:schema xmlns="http://schemas.ptc.com/mathcad/settings/calculation10"
+           xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://schemas.ptc.com/mathcad/settings/calculation10"
+           elementFormDefault="qualified"
+           attributeFormDefault="unqualified"
+           version="1.11.0">
+  <xs:annotation>
+    <xs:documentation xml:lang="en">
+      Schema for calculation document part
+    </xs:documentation>
+  </xs:annotation>
+  <xs:import namespace="http://schemas.mathsoft.com/math50" schemaLocation="Math50.xsd"/>
+  <xs:import namespace="http://schemas.mathsoft.com/provenance10" schemaLocation="provenance10.xsd"/>
+   <xs:element name="calculation">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Worksheet global calculation settings.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+        <xs:sequence>
+          <xs:element name="builtInVariables" minOccurs="0">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">Overrides the default values of various built-in worksheet variables. These built-in variables affect  calculation behavior.</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="array-origin" type="xs:integer" use="optional" default="0">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Controls the built-in variable ORIGIN that represents the starting index of all arrays in your worksheet.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="convergence-tolerance" use="optional" default="0.001">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Controls the built-in variable TOL, that specifies the precision to which integrals and derivatives are evaluated. It also controls the length of the iteration in solve blocks and in the root function.</xs:documentation>
+              </xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:double">
+                  <xs:minInclusive value="0"/>
+                  <xs:maxInclusive value="1"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="constraint-tolerance" use="optional" default="0.001">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Controls the built-in variable CTOL, that specifies how closely a constraint in a solve block must be met for a solution to be acceptable. A solve block controlled by CTOL consists of the word "Given," one or more constraints to be met, and an optimizing function: Minimize, Maximize, Find, or Minerr.</xs:documentation>
+              </xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:double">
+                  <xs:minInclusive value="0"/>
+                  <xs:maxInclusive value="1"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="random-seed" type="xs:integer" use="optional" default="1">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Tells a random number generator function to use a certain sequence of random numbers. To select a different sequence of random numbers, change the value.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="prn-precision" type="xs:integer" use="optional" default="4">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Precision attribute. Controls the built-in variable PRNPRECISION that represents the number of significant digits to be used when writing to an ASCII data file with the WRITEPRN or APPENDPRN functions.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="prn-col-width" type="xs:integer" use="optional" default="8">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Controls the built-in variable PRNCOLWIDTH that represents the width of columns in ASCII files created by the WRITEPRN or APPENDPRN functions.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="calculationBehavior" minOccurs="0">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">Miscellaneous controls over various aspects of calculation.</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="strings-use-origin" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Controls the integer associated with the first character in a string. When true, string functions will consider the worksheet value for ORIGIN to be the index of the first character.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="automatic-recalculation" type="xs:boolean" use="optional" default="true">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Indicates if all visible results and graphs in the worksheet should automatically recalculate. When false, results and graphs recalculate only when you choose Calculate Now or Calculate Worksheet from the Tools menu. To quickly control this option, check Automatic Calculation on the Tools menu.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="matrix-strict-singularity-check" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Indicates if Mathcad should perform a rigorous check for ill-conditioned matrices before raising any square matrix to a power.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="optimize-expressions" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Deprecated as of Mathcad 13.1.  Left in the schema so we can issue a warning when users load documents with this option set to 'true'.</xs:documentation>
+                <xs:documentation source="deprecated" xml:lang="en">Indicates if optimization is turned on. The symbolic processor attempts to simplify any expression to the right of an equal sign for definition (:=) or to the left of an equal sign for evaluation (=). If it succeeds in doing so, it marks the region with an asterisk and evaluates the simpler form instead. To see the simpler form, double-click on the asterisk.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="exact-boolean" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Controls the standard used in Boolean comparisons. Two numbers must differ by less than the maximum accuracy of your computer's floating point processor to be considered equal. Numbers between âˆ’10-307 and 10-307 are considered to be 0.When this attribute is set to ""false"", the absolute value of the difference between two numbers divided by their average must be less than 10-12 for them to be considered equal.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="units-in-symbolics" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">When false symbolic expressions will consider identifiers with no label which bind to an engine defined Unit definition to be unbound. When true the symbolic expressions will utilize the Unit binding.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="constants-in-symbolics" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">When false symbolic expressions will consider identifiers with no label which bind to an engine defined Constant definition to be unbound. When true the symbolic expressions will utilize the Constant binding.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="bin-oct-hex-mode" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The Bin/Oct/Hex Mode allows you to perform calculations using binary, octal, or hexadecimal numbers. By appending 'b', 'o', or 'h' after a number, you define it as binary, octal, or hexadecimal.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="zero-over-zero" use="optional" default="error">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Controls the return value of 0/0. When set to "0", 0/0, or any expression which evaluates to 0/0, will return zero. Otherwise, these expressions return an error.</xs:documentation>
+              </xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="error"/>
+                  <xs:enumeration value="0"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="symbolic-engine" type="SymbolicEngineType" use="optional" default="unset">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Specifies, what symbolic engine was set to be used for this worksheet.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="units" minOccurs="0">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">Specifies the default unit system to be used in calculations.</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="customUnitSystem" minOccurs="0">
+                <xs:complexType>
+                  <xs:sequence>                  
+                    <xs:element name="baseUnits">
+                      <xs:annotation>
+                        <xs:documentation xml:lang="en">
+                          Specify the unit to be used anytime a base quantity is referenced in a math result.
+                          E.g. For the base quantity "length" results that are of quantity length or cannot be simplified to a derived unit and contain length as one of its dimensions could use "feet" or "meter" or "micron".
+                        </xs:documentation>
+                      </xs:annotation>
+                      <xs:complexType>
+                        <xs:sequence minOccurs="0" maxOccurs="8">
+                          <xs:element name="unit" type="customUnitType"/>
+                        </xs:sequence>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="derivedUnits" minOccurs="0">
+                      <xs:complexType>
+                        <xs:sequence minOccurs="0" maxOccurs="unbounded">
+                          <xs:element name="unit" type="customUnitType"/>
+                        </xs:sequence>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="base-unit-system" type="unitSystemType" use="required">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">Specifies the custom base</xs:documentation>
+                    </xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="currentUnitSystem">
+                <xs:complexType>
+                  <xs:attribute name="name" type="unitSystemType" use="required">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">Specifies the domain of quantities and units for the worksheet, and the simplification units if they aren't customized.</xs:documentation>
+                    </xs:annotation>
+                  </xs:attribute>                 
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="cache-worksheet" type="xs:boolean" use="optional" default="false">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Indicates if worksheets included by Include Worksheet controls should be cached.</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+  <xs:simpleType name="unitSystemType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Supported unit system name or "none"</xs:documentation>
+      <xs:documentation source="?" xml:lang="en">Does "none" mean custom? If not, how is custom represented?</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="si"/>
+      <xs:enumeration value="mks"/>
+      <xs:enumeration value="cgs"/>
+      <xs:enumeration value="us"/>
+      <xs:enumeration value="none"/>
+      <xs:enumeration value="custom"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="SymbolicEngineType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Supported symbolic engine values</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="mupad"/>
+      <xs:enumeration value="axiom"/>
+      <xs:enumeration value="unset"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="customUnitType">
+    <xs:annotation>
+      <xs:documentation>Custom unit</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="customUnitAttrs"/>
+  </xs:complexType>
+  <xs:attributeGroup name="customUnitAttrs">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Attributes for custom simplification units</xs:documentation>
+      <xs:documentation xml:lang="en">Although this attribute group does apply to both custom base units and derived units, the quantity-name attribute has further restrictions when used on base units, and therefore this group is not referenced by the custom base unit definition.</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="unit-name" type="xs:string" use="required">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Canonical unit name available in the current unit-system</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="quantity-name" type="xs:string" use="required">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Canonical quantity name available in the current unit-system.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+</xs:schema>
+

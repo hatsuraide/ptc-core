@@ -1,0 +1,6 @@
+{
+    "$schema": "./AppVersion.schema.json",
+    "CurrentAppVersion": "12.0.0.1",
+    "CurrentFormatVersion": "12.0.0.0",
+    "CurrentEngNbVersion": "12.0.0.0"
+}

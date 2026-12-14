@@ -1,0 +1,2622 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- edited with XMLSpy v2008 (http://www.altova.com) by Michael Lippert (PARAMETRIC TECHNOLOGY) -->
+<!--Revision History-->
+<!--Date        Iteration Username     Description
+    23-Dec-2008 I39                             lfrenkel     added "origin-positioning" attribute
+    24-Dec-2008 I39                             lfrenkel     added default value to "origin-positioning" attribute. the defult value is false cus before writing the origin positioning spirit behaved as if the property is false
+    05-Jan-2008 I39H                    MSheykman    Implemented result format save.
+    06-Jan-2009 I39H                    MSheykman    added annotation
+    16-Feb-2009 I41H                    lfrenkel     added legend-position attribute to the axes
+    16-Feb-2009 I41H                    ishulzinger  added num-of-points attribute to the trace element
+    17-Feb-2009 I41H                    lfrenkel     Refactored legend-position attribute
+    08-Mar-2009 I42H      tfridman               added plot axis 2nd tick mark value
+    25-Mar-2009 I43H      MSheykman    Removed settings element and some related type definitions (moved to presentation and calculation.
+    06-May-2009 CF2I2     MSheykman    Upgraded schema numbers to 50.
+    11-May-2009 CF2I2H    ishulzinger  Added "fieldText" element, the version is updated to 5.0.1
+    13-May-2009 CF2I2     lfrenkel     Replaced arguments with plotEquations and refactored for split plot equation into two equations refactoring.
+    20-May-2009 CF2I3H    ishulzinger  Extracting regions shared by worksheet and headers/footers into a group "baseRegions", adding "header", "footer" elements accordingly; the version is updated to 5.0.2
+    20-May-2009 CF2I3     lfrenkel     Replaced arguments  plotEquations 
+    04-Jun-MMIX CF2I4     MSheykman    added solve-block-category attribute as designed by mjl
+    07-Jun-2009 CF2I4     lfrenkel     added mc14-conversion-loss    
+    02-Aug-2009 beta      tfridman     added 'resultRef' attribute to math trace and value-type (for axis limits)
+    11-Aug-2009 beta      MSheykman    Picture element can be empty ifimage control was not initialized.
+    27-Aug-2009 RTMI2     ishulzinger  added "show-indices" attribute to matrix element; the version is updated to 5.0.9
+    31-Aug-2009 RTMI2     MSheykman    removed schemaLocation for xml.xsd.
+    09-Dec-2009 RTM-I5    tfridman     D-09418 added legend width optional attribute
+    15-Dec-2009           MSheykman    Wide text box is converted to text block upon save/open
+    15-Dec-2009 I2        MSheykman    Changed maxOccurs to 1
+    16-Dec-2009 I1        ishulzinger  Changed serialization for reference (include) region
+    28-Dec-2009 I2        ElSh         Updated schema for polar plot.
+    30-Dec-2009  I2       ElSh         Updated for non-unit PlotEquation.
+    18-Jan-2009  I02      tfridman     added 3 more trace types: bars, errors, stems
+    26-Jan-2010  I02      sguzev       added point symbol 
+    01-Feb-2010  I03      IGAL         Added backgroundTypeAttr (version="5.0.15")
+    09-Feb-2010  I03      ishulzinger  Added includeWorksheetType (version="5.0.16")
+    16-Feb-2010  I04      tfridman     moved attributes definitions from xyDomainType to domainBaseType(version="5.0.17")
+    22-Feb-2010  I04      ishulzinger  Added item-idref attribute for includeWorksheetType (for cached parts); refactoring: mathRegions were exctracted into a separate group  (version="5.0.18")
+    10-Mar-2010 I05       dkhitren     Simplify picture elements definitions so xsd.exe will generate better classes
+    24-Mar-2010 I05       dkhitren     make PictureType explicitly defined - better fro automatic code generation, add converted-from attribute
+    24-Mar-2010 I05       ElSh         Added complexType "annotationListType"
+    28-Mar-2010 I06       tfridman     changed axis markers schema (version="5.0.21")
+    12-Apr-2010 I06       tfridman     added waterfall trace type (version = "5.0.22")
+    07-Apr-2010 I06       sguzev       show-axis-expressions added (version="5.0.23")
+    26-Apr-2010           mjl          removed import of xaml/presentation it does not need to be imported and it was caused an error in xmlspy.
+                                       Also minor cleanup performed by xmlspy (indenting, and attribute consistency).
+                                       No version change.
+    27-Apr-2010           mjl          Allow a matrix format to contain matrix formats for nested matrices. (version="5.0.24")
+    27-Apr-2010           kwang        fixed a typo
+    13-May-2010  I08      ElSh         Updated schema for include worksheet
+    20-May-2010  I08      ElSh         Updated schema for include workshet
+    25-May-2010  I08      tfridman               added "auto" value for marker serialization (version="5.0.26")
+    30-May-2010  I09      dkhitren     Save\Open Contour plot. Add schema definition for Countour Plot
+    08-Jun-2010  I09      tfridman     added result ref to contour plots
+    15-Jun-2010  I09      ishulzinger  Changed symbol names for plot traces: filledRectangle, filledRhombus, filledCircle, filledTriangle; Added symbol: filledStar
+    16-Jun-2010  I09      IGAL         Set MinOccurs="0" for markers.
+    17-Jun-2010  I10      selkin       Remove customBaseUnitType. Should belong to calculation10, if at all (and probably not at all!)
+    23-Jun-2010  I09      msheykman    added support for z-axis
+    22-Jun-2010  I10      tfridman     added graph-size that converted from MC14 to plot (TK-112568)
+    07-Jul-2010  I10      MSheykman    made z axis optional
+    14-Jul-2010  I10      dkhitren    added zDomain to zAxis, zaxis is not optional
+    19-Jul-2010  I10      tfridman    added mc14 conversion annotation element to solve block regions (version="5.0.35")
+    08-Jul-2010  I10      ElSh         Updated.
+    28-Jul-2010  I11      ishulzinger  Attribute "item-idref" in "table" element of "resultFormatType" made optional
+    02-Aug-2010  I11      ElSh         Updated IncludeWorksheetErrorWarningData.
+    04-Aug-2010  I11      dkhitren     add save graphSize to contour plot.
+    12-Aug-2010  I12      dkhitren     add save end and start value for axis, added to axisBaseType.
+    22-Aug-2010  I12      selkin       Make axes "numberFormat" optional (we only need to save it if explicitly set, not inherited) (bumped version to 5.0.40)
+    17-Oct-2010  I16      tfridman     changed marker.value annotation
+    18-Oct-2010  I15      ElSh         Updated schema of CachedWorksheet element, add calculation setting ref. (bumped version to 5.0.41)
+    28-Dec-2010  I2-00    ElSh         added mc14-conversion-loss-annotations to headerFooterRegionType and cachedWorksheetRegionType
+    08-Feb-2011  I2-03    dkhitren         - (ver=5.2.00) bump schema version after relaese of Prime1, add 3dPlot schema and its components.
+    22-Feb-2011  I2-03    ElSh         Added ExcelComponentType.
+    09-Mar-2011  I2-04    dkhitren     Added "undefined" value to traceStyleEnumCommonType, for 3d plot.
+    07-Mar-2011  I2-04    ElSh         Updated ExcelComponentType.
+    29-Mar-2011  I2-05    ElSh         changed base type of pageUnitType, bump schema version
+    19-May-2011  I2-06    ElSh         Allowed excel component in H&F area
+    30-May-2011  I2-07    tfridman         added result ref to excelComponentType
+    09-Jun-2011  I2-07    IGAL         Added CameraTransformMatrix to Plot3DType
+    14-Jun-2011  I2-08    IGAL         Added InputSectionVisibility/OutputSectionVisibility to excelComponentType, and IsIcon to ExcelContainerType.
+    29-May-2011  I2-07    ElSh         Simplified, bump schema version.
+    21-Jun-2011  I2-08    pselvakumar  Added excelComponentSectionType, bump schema version.
+    29-May-2011  I2-07    ElSh         Undone group extraction for different regionTypes.
+    10-Jul-2011  I2-08    selkin       Added CameraType to Plot3DType, bumped version to 5.2.08
+    22-Jul-2011  I2-09    pselvakumar  Modified areaType, bumped version to 5.2.09
+    28-Jul-2011  I2-09    pselvakumar Cleaned up AreaType
+    28-Jul-2011  I2-09    ElSh         Modified pictureType bumped version to 5.2.10 (D-15260)
+    11-Aug-2011  I2-10    selkin       Added automaticStyle to traceStyleType, bumped version to 5.2.11
+    24-Aug-2011  I2-10    selkin       Added SurfaceFill to trace3DType, bumped version to 5.2.12
+    23-Aug-2011  I2-10    IGAL         Moved num-of-points to traceBaseType, bumped version to 4.2.13
+    19-Sep-2011  I2-11    adudin       Added AreaHeight attribute to area, bumping version to 5.2.14
+    25-Oct-2011           mjl          (5.2.15) Add excelComponent and Area regions to cachedWorksheetRegionType (D-16574)
+    20-Nov-2011  I2-13    MASAF        D-14606 - Added converted-from attribute to worksheet, header and footer elements. Bumped version to 5.2.16.
+    24-Nov-2011  I2-13    MSheykman    allowed space="clr-namespace:System;assembly=System" elements in text - version 5.12.15.
+    16-Jan-2012  I2-15    adudin       pageNumberTemplate and dateSavedTemplate use is optional now - to address an issue with Prime 1.0 documents (see D-15770) - version 5.2.18
+    09-Mar-2012           mjl          - (5.2.19) New type hierarchy to support math in text (B-84254)
+                                         ie regionBase, regionInWhiteboardBase and regionInTextBase types, and other related changes
+    02-Apr-2012           kwang        - (5.3.3) Added text to cachedWorksheetRegionType to support math in text (B-92902)
+    06-Jun-2012           mjl          - (5.3.1) Add elements to support math formatting (B-93315)
+    24-Oct-2012  I3-10    MASAF        - (5.3.2) B-108665: Downport from Main to P3: Math in Text (merged from dryachovsky branch).
+    05-Nov-2012  I3-10    dkhitren      Downport (5.3.9 to distinguish from current main) : 20-Mar-2012  I3-02    MSheykman    added actual width and actual height (5.3.2)
+    30-Nov-2012  I3-11    dryakhov     B-108665: Downport from Main to P3: Math in Text
+    12-Dec-2012  I3-12    dkhitren     "B-101596: MathFormating in Plots" (5.3.10) add formattingOveride node to Plot equations.
+    14-Feb-2016  I4-25    otiurin      - (5.4.0) Added SizeType and oleObject
+    29-Mar-2016  I4-26    EShtoka      - (5.4.1) B-142814: Adding support for area protection. 
+    06-Jul-2016  I4-30    dkhitren     - (5.4.2) Change protectionData to save ShowTimestamp.
+    07-Aug-2014  I4-30    dkhitren     - (5.4.3) B-143880 Title:5_Area Protection: Obscure data - same as MC15 
+    28-Aug-2014  I4-30    dkhitren     - (5.4.4) B-143927: TK-410185: 4_Area Protection: Show timestamp (serialize dateTime in place of just date)
+    08-May-2017  I5-01    Kety         - (5.4.5) B-145452: Added chartComponentRegionType, chartContainerType, chartComponentType
+                                                           Renamed excelComponentSectionType -> oleComponentSectionType, ExcelComponentSectionVisibility -> OleComponentSectionVisibility
+    24-Oct-2017  I5-05    IGAL         - (5.4.6) B-145460: Added limitErrorCode
+    19-Nov-2017	 I5-05	  EShtoka      - (5.5.1) TK-411399: Hide from calculation status is not saved for whiteboards
+    01-Jan-2018  I5-07    IGAL         - (5.5.2) TK-411437: Added SizeInPixels to chartContainerType
+    19-Feb-2018  I5-10    Kety         - (5.5.3) Removed limitErrorCode from chartComponentType, added oleBaseContainerType and pulled memebers up
+    29-Jul-2019  I6-09    dkhitren     - (5.6.1) Fix SPR 7720574 \ D-27413 - change href type for include to string, remove other unused link attributes.
+    22-Sep-2020  I7-12    dkhitren     - (5.7.0) MCAD-659 Hide LHS of assignment - add showLhsOfDefinition attribute to mathType
+    20-Apr-2023  I10-02   amor         - (5.10.0) Story-14534061: added yyyy-mm-dd date format and display current date.
+    20-Apr-2023  I10-02   amor         - (5.10.1) Story-14534067: Added System date formats.
+    07-Jul-2023  I10-05   sgivati      - (5.10.2) STORY-14605609: Added IsBorderVisible attribute to collapse area.
+    21-Aug-2023  I10-07   ogeva        - (5.10.3) TASK-14791991: Scriptable controls - added a collapsed button and toggled to Visibility properties.
+    14-Oct-2023  I10-08   adcohen      - (5.10.4) STORY-14601445, TASK-14895128 -scriptable controls - add scriptable warning on open worksheet
+    25-Jun-2024  I11-03   ogeva        - (5.10.5) STORY-15367674: Region Border - added show-border attribute to all regions.
+    07-Oct-2024  I11-07   dbroyd       - (5.10.6) STORY-15691242: Added PageNumber format - #(#).
+    06-Feb-2025  I11-11   dkhitren     - (5.10.7)  STORY-15869815: Conversion of legacy worksheets with password protected, locked, collapsed areas to Prime - Application work
+    -->
+<xs:schema  xmlns="http://schemas.mathsoft.com/worksheet50"
+            xmlns:ws="http://schemas.mathsoft.com/worksheet50"
+            xmlns:ml="http://schemas.mathsoft.com/math50"
+            xmlns:p="http://schemas.mathsoft.com/provenance10"
+            xmlns:st="http://schemas.mathsoft.com/SimpleTypes"
+            xmlns:cl="http://schemas.ptc.com/mathcad/settings/calculation10"
+            xmlns:xs="http://www.w3.org/2001/XMLSchema"
+            targetNamespace="http://schemas.mathsoft.com/worksheet50"
+            elementFormDefault="qualified"
+            attributeFormDefault="unqualified"
+            version="5.11.2">
+  <xs:annotation>
+    <xs:documentation xml:lang="en">
+      Mathcad Prime Document Schema
+      See href="http://schemas.mathsoft.com/worksheet50" the Mathcad Prime Schema
+      Documentation for an introduction
+    </xs:documentation>
+  </xs:annotation>
+  <xs:import namespace="http://www.w3.org/XML/1998/namespace">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">
+        Get access to the xml: attribute groups such as xml:lang and xml:space.
+        There is intentionally no schema location in this import. We do not really need to import it because it is already predefined.
+      </xs:documentation>
+    </xs:annotation>
+  </xs:import>
+  <xs:import namespace="http://schemas.mathsoft.com/math50" schemaLocation="Math50.xsd"/>
+  <xs:import namespace="http://schemas.mathsoft.com/provenance10" schemaLocation="provenance10.xsd"/>
+  <xs:import namespace="http://schemas.mathsoft.com/SimpleTypes" schemaLocation="SimpleTypes.xsd"/>
+  <xs:import namespace="http://schemas.ptc.com/mathcad/settings/calculation10" schemaLocation="calculation10.xsd"/>
+  <xs:element name="results" type="resultFormatType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">Controls the format and display of numeric (not symbolic) calculation results.</xs:documentation>
+      <xs:documentation source="design" xml:lang="en-US">This element is used ONLY from the presentation schema, if we can get rid of that reference, this results element can and should be removed from this worksheet schema.</xs:documentation>
+    </xs:annotation>
+  </xs:element>
+  <xs:element name="worksheet">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The Mathcad Worksheet</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="regions">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">Collection of worksheet regions.</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="region" type="worksheetRegionType" minOccurs="0" maxOccurs="unbounded">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en">Worksheet Region</xs:documentation>
+                </xs:annotation>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="converted-from" type="applicationVersionType" use="optional">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Attribute that specify if the worksheet has been converted from older application version.</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="msg-id" type="worksheetMessageIdType" use="optional" default="NoMessage">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Attribute that specify if to show a message when opening the worksheet and its Id</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="header" type="headerFooterRegions">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The Mathcad Header (root element for header.xml in Prime package)</xs:documentation>
+    </xs:annotation>
+  </xs:element>
+  <xs:element name="footer" type="headerFooterRegions">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The Mathcad Footer (root element for footer.xml in Prime package)</xs:documentation>
+    </xs:annotation>
+  </xs:element>
+  <xs:element name="headers" type="headersContainerType">
+	  <xs:annotation>
+		  <xs:documentation xml:lang="en">Container for header and first-page-header (root element for headers.xml in Prime package)</xs:documentation>
+	  </xs:annotation>
+  </xs:element>
+  <xs:element name="footers" type="footersContainerType">
+	  <xs:annotation>
+		  <xs:documentation xml:lang="en">Container for footer and first-page-footer (root element for footers.xml in Prime package)</xs:documentation>
+	  </xs:annotation>
+  </xs:element>
+  <xs:element name="cachedWorksheet" type="cachedWorksheetType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The Mathcad cached worksheet</xs:documentation>
+    </xs:annotation>
+  </xs:element>
+  <xs:element name="math" type="mathType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Math region content</xs:documentation>
+    </xs:annotation>
+  </xs:element>
+  <xs:attributeGroup name="baseInlineFormattingAttrs">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">The basic set of formatting attributes that can be applied to inline text. Missing attributes have no defaults, instead their values are expected to be inherited, with the inheritance hierarchy determined by the context. When applied to a region, the region determines how these properties will be applied to the region&#39;s component parts.</xs:documentation>
+      <xs:documentation source="design-decision" xml:lang="en-US">This base set of inline text formatting properties is simplified to the most common properties, and does not allow for other values that the underlying font system would allow, such as font weights other than normal and bold (such as light), or font styles other than normal and italic (such as oblique).</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="FontFamily" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The name of the font family to use when drawing text</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="FontSize" type="xs:double" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The size in points of the font</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="Bold" type="xs:boolean" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The font weight should be bold if true, or normal if false.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="Italic" type="xs:boolean" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The style of the text should be italic if true, or normal if false.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="Underline" type="xs:boolean" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates if the affected text should be underlined.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="ForegroundColor" type="colorType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The color of the text.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="BackgroundColor" type="colorType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en-US">The background (hilight) color of the text</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="linkAttrs">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Hyperlink attributes</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="href" type="xs:anyURI" use="required"/>
+    <xs:attribute name="title" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Contains the status line text</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="popup" type="xs:boolean" use="optional" default="false"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="optionalDimensionAttrs">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Attributes that specify the original dimensions of an object.</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="width" type="pageUnitType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The width of the object.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="height" type="pageUnitType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The height of the object.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="overridableResultFormatCommonAttrs">
+    <xs:annotation>
+      <xs:documentation>Common attributes of all number formats</xs:documentation>
+      <xs:documentation xml:lang="en">Common overridable attributes for the different elements which specify the display format of numeric results</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="imaginary-value" use="optional" default="i">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="i"/>
+          <xs:enumeration value="j"/>
+          <xs:enumeration value="polarRadians"/>
+          <xs:enumeration value="polarPiRadians"/>
+          <xs:enumeration value="polarDegrees"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="precision" use="optional">
+      <xs:simpleType>
+        <xs:union memberTypes="precision">
+          <xs:simpleType>
+            <xs:restriction base="xs:NMTOKEN">
+              <xs:enumeration value="round-trip-decimal-places"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:union>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="complex-threshold" use="optional" default="10">
+      <xs:simpleType>
+        <xs:restriction base="xs:nonNegativeInteger">
+          <xs:minInclusive value="0"/>
+          <xs:maxInclusive value="307"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="zero-threshold" use="optional" default="15">
+      <xs:simpleType>
+        <xs:restriction base="xs:nonNegativeInteger">
+          <xs:minInclusive value="0"/>
+          <xs:maxInclusive value="307"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="overridableResultFormatGeneralAttrs">
+    <xs:annotation>
+      <xs:documentation>General number format's locally overridable attributes</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatCommonAttrs"/>
+    <xs:attribute name="radix" type="radixType" use="optional" default="dec"/>
+    <xs:attribute name="show-trailing-zeros" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="use-engineering-format" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="exponential-threshold" use="optional" default="3">
+      <xs:simpleType>
+        <xs:restriction base="xs:nonNegativeInteger">
+          <xs:minInclusive value="0"/>
+          <xs:maxInclusive value="17"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="overridableResultFormatDecimalAttrs">
+    <xs:annotation>
+      <xs:documentation>Decimal number format's locally overridable attributes</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatCommonAttrs"/>
+    <xs:attribute name="radix" type="radixType" use="optional" default="dec"/>
+    <xs:attribute name="show-trailing-zeros" type="xs:boolean" use="optional" default="false"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="overridableResultFormatScientificAttrs">
+    <xs:annotation>
+      <xs:documentation>Scientific number format's locally overridable attributes</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatCommonAttrs"/>
+    <xs:attribute name="radix" type="radixType" use="optional" fixed="dec"/>
+    <xs:attribute name="show-trailing-zeros" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="use-e-notation" type="xs:boolean" use="optional" default="false"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="overridableResultFormatEngineeringAttrs">
+    <xs:annotation>
+      <xs:documentation>Engineering number format's locally overridable attributes</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatCommonAttrs"/>
+    <xs:attribute name="radix" type="radixType" use="optional" fixed="dec"/>
+    <xs:attribute name="show-trailing-zeros" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="use-e-notation" type="xs:boolean" use="optional" default="false"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="overridableResultFormatFractionAttrs">
+    <xs:annotation>
+      <xs:documentation>Fraction number format's locally overridable attributes</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatCommonAttrs"/>
+    <xs:attribute name="radix" type="radixType" use="optional" fixed="dec"/>
+    <xs:attribute name="use-mixed-numbers" type="xs:boolean" use="optional" default="false"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="overridableResultFormatPercentAttrs">
+    <xs:annotation>
+      <xs:documentation>Persent number format's locally overridable attributes</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatCommonAttrs"/>
+    <xs:attribute name="radix" type="radixType" use="optional" fixed="dec"/>
+    <xs:attribute name="show-trailing-zeros" type="xs:boolean" use="optional" default="false"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="rasterPictureAttrs">
+    <xs:annotation>
+      <xs:documentation>Common attributes of raster picture regions</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="item-idref" type="ST_RelationshipId" use="required"/>
+    <xs:attribute name="display-width" type="pageUnitType" use="optional"/>
+    <xs:attribute name="display-height" type="pageUnitType" use="optional"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="rectAttrs">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Attributes common to rectangles</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="top" type="pageUnitType" use="required"/>
+    <xs:attribute name="left" type="pageUnitType" use="required"/>
+    <xs:attribute name="height" type="pageUnitType" use="optional"/>
+    <xs:attribute name="width" type="pageUnitType" use="optional"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="regionAttrs">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Attributes common to all regions</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="region-id" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="mc14-conversion-loss" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="converted-from" type="applicationVersionType" use="optional"/>
+    <xs:attribute name="height" type="pageUnitType" use="optional"/>
+    <xs:attribute name="width" type="pageUnitType" use="optional"/>
+    <xs:attribute name="actualWidth" type="xs:double" use="optional">
+      <xs:annotation>
+        <xs:documentation>ActualWidth of the region framework element.</xs:documentation>
+        <xs:documentation>Setting default attribute to NaN will cause the following problem during xml serializer generation. http://connect.microsoft.com/VisualStudio/feedback/details/498509/xmlserializer-cannot-handle-defaultvalueattribute-double-nan#details</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="actualHeight" type="xs:double" use="optional">
+      <xs:annotation>
+        <xs:documentation>ActualHeight of the region framework element.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="align-x" type="pageUnitType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en-US">x offset within this region used to align vertically with other regions, also used in determining calculation order</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="align-y" type="pageUnitType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en-US">y offset within this region used to align horizontally with other regions, also used in determining calculation order</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="show-border" type="xs:boolean" use="optional" default="false"/>
+    <xs:attributeGroup ref="regionUnusedAttrs"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="regionUnusedAttrs">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Attributes on regions left over from Mathcad 14 schema. Probably should be removed.</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="is-protected" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="show-highlight" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="background-color" use="optional" default="inherit">
+      <xs:simpleType>
+        <xs:union memberTypes="colorType">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="inherit"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:union>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="tag" type="xs:string" use="optional"/>
+    <xs:attribute name="href" type="xs:anyURI" use="optional"/>
+    <xs:attribute name="z-order" type="xs:integer" use="optional" default="0">
+      <xs:annotation>
+        <xs:documentation>Defines the order in which regions are drawn.  Lower z-orders are drawn first, therefore higher z-orders will appear on top of lower. </xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="disableCalcAttr">
+    <xs:attribute name="disable-calc" type="xs:boolean" use="optional" default="false">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates if the calculation functionality for the region is turned on or off.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="backgroundTypeAttr">
+    <xs:attribute name="background-type" type="st:BackgroundType" use="optional" default="paper">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Region background color type</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:simpleType name="ProtectionLevelType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Specifies, what actions are forbidden</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="Activation"/>
+      <xs:enumeration value="Selection"/>
+      <xs:enumeration value="DisplayState"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name ="ProtectionDataType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">This structure contains information about collapsible area protection.</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="Password" type="xs:base64Binary" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Stores protection password</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="ShowTimestamp" type="xs:boolean" use="optional" default="false">
+      <xs:annotation>
+        <xs:documentation>Tells whether to display timestamp</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="Timestamp" type="xs:dateTime" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Stores time stamp, yet optional since is not critical for presentation if lost...</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="ProtectionLevel" use="required">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Stores list of forbiddeb actions for protected control</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:list itemType="ProtectionLevelType"/>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="ProtectedItemType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Placeholder replaces real item content by reference to the protected content</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="data-idref" type="ST_RelationshipId" />
+    <xs:attribute name="item-type" type="xs:string" />
+  </xs:complexType>
+    <xs:element name="Area" type="AreaType"/>
+  <xs:complexType name="AreaType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Base type for Area elements</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="mathBoardType">
+        <xs:sequence>
+          <xs:element name="regions">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Collection of Area Control children.</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="region" type="worksheetRegionType" minOccurs="0" maxOccurs="unbounded">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Child Element Region</xs:documentation>
+                  </xs:annotation>
+                </xs:element>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="ProtectionData" type="ProtectionDataType" minOccurs="0" maxOccurs="1"/>
+        </xs:sequence>
+        <xs:attribute name="IsCollapsed" type="xs:boolean" default="false"/>
+        <xs:attribute name="IsBorderVisible" type="xs:boolean" default="true"/>
+        <xs:attribute name="AreaHeight" type="pageUnitType" default="0"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+    <xs:complexType name="axisBaseType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A base axis type for 2D plot axes. This structure contains the common values shared by polar and xy axes.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="axisLine">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">This element is the line that is drawn across the the axis, in conjunction with a line on the other axis to create either a crossed, or perimeter format.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="position" use="optional" default="origin">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates the position of the axis line.</xs:documentation>
+            </xs:annotation>
+            <xs:simpleType>
+              <xs:restriction base="xs:string">
+                <xs:enumeration value="origin">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Indicates the line should be displayed so it intersects 0 on the scale.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+                <xs:enumeration value="top">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Indicates the line should be displayed on the top edge or the perimeter of the plot.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+                <xs:enumeration value="bottom">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Indicates the line should be displayed on the bottom edge or the perimeter of the plot.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+                <xs:enumeration value="left">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Indicates the line should be displayed on the left edge or the perimeter of the plot.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+                <xs:enumeration value="right">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Indicates the line should be displayed on the right edge or the perimeter of the plot.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+                <xs:enumeration value="ticknumberlock">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Indicates the line should be displayed so it intersects specific tickmark value</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+          <xs:attribute name="display" type="xs:boolean" use="optional" default="true">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates if the axis line is visible.</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="positionticmark" type="xs:integer" use="optional" default="0">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates tickmark that the axis is positioned</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="legendWidth" type="xs:double" use="optional">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates the width of the viewable legend</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="axisGrid" type="axisGridType">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">See axisGridType documentation.</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="axisLabel" type="plotTitleType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">
+            The title of the axis.
+          </xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="markers" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">A container element for marks.</xs:documentation>
+          <xs:documentation source="design-decision" xml:lang="en">Currently marks are not implemented for polar plots, but these placeholder are permitted in the schema for future implementation.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="marker" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">User-specified line that mark a location on the scale, perpendicular to the axis for which markers are enabled. Marks essentially function as additional grid lines that are independent of the tick mark settings.</xs:documentation>
+                <xs:documentation source="dd" xml:lang="en">Display and color attributes are on the marker level for finer-grained control of display options in the future.</xs:documentation>
+              </xs:annotation>
+              <xs:complexType>
+                <xs:complexContent>
+                  <xs:extension base="valueType">
+                    <xs:attribute name="display" type="xs:boolean" use="optional" default="false">
+                      <xs:annotation>
+                        <xs:documentation xml:lang="en">Indicates if the marker should be visible or not.</xs:documentation>
+                      </xs:annotation>
+                    </xs:attribute>
+                    <xs:attribute name="color" type="colorType" use="required">
+                      <xs:annotation>
+                        <xs:documentation xml:lang="en">Indicates if the color of the marker.</xs:documentation>
+                      </xs:annotation>
+                    </xs:attribute>
+                    <xs:attribute name="line-style" type="traceLineStyle" use="optional" default="Solid">
+                      <xs:annotation>
+                        <xs:documentation xml:lang="en">Indicates the line style of the marker.</xs:documentation>
+                      </xs:annotation>
+                    </xs:attribute>
+                    <xs:attribute name="line-weight" type="traceWeightType" use="optional" default="1">
+                      <xs:annotation>
+                        <xs:documentation xml:lang="en">Indicates the line thikness of the marker.</xs:documentation>
+                      </xs:annotation>
+                    </xs:attribute>
+                    <xs:attribute name="value" type="xs:double" use="optional">
+                      <xs:annotation>
+                        <xs:documentation xml:lang="en">Value set by moving the marker graphically and not by calculation. It is optional because convertor cannot supply it.</xs:documentation>
+                      </xs:annotation>
+                    </xs:attribute>
+                  </xs:extension>
+                </xs:complexContent>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="numberFormat" type="resultFormatType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Controls the number formatting display for plot values that are calculated by Mathcad, e.g. values with unit place holders, auto-specified scale limits, tick labels, etc. </xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="plotEquations" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">A container element for the plotEquations that are bound to the axis.</xs:documentation>
+          <xs:documentation source="?" xml:lang="en">What is the maximum number of plotEquations permitted per axis? Does it vary by axis type?</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element ref="plotEquation" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+          <xs:attribute name="display" type="xs:boolean" use="optional" default="false">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates if the plot's arguments should display when the plot is not active (clicked on). When the plot is activated, the arguments are always visible.</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="start" type="xs:double" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">
+          Indicates start value of the axis might not corespond to Axis limit if it was set. due to better tickmarks.
+          Also is usefull to store automatic values that are result of function calculation and not a user input.
+        </xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="end" type="xs:double" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">
+          Indicates start value of the axis might not corespond to Axis limit if it was set. due to better tickmarks.
+          Also is usefull to store automatic values that are result of function calculation and not a user input.
+        </xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="rank" type="xs:positiveInteger" use="required">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates the order or rank of the axis. For example, when there are multiple y-axes, this value indicates primary, secondary, etc. This is primarily needed when axes are referenced. </xs:documentation>
+        <xs:documentation source="design-decision" xml:lang="en">An explicit value was assigned rather than using positional inference to allow the referencing of values/arguments on the axis. For example, when argument information is supplied with trace data, it needs to me know which Y-axis an argument is associated with. Without an explicit ID, this type of referencing is not possible.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="enable" type="xs:boolean" use="optional" default="true">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates if the axis is enabled or not. This is primarily used to enable or disable the secondary Y axis.</xs:documentation>
+        <xs:documentation source="dd" xml:lang="en">Although this is currently implemented as a plot-level attribute, it only applied tot eh y axis of an xy plot, it has been make an axis-level attribute to facilitate the addition of more axis in the future.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:element name="plotEquation">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">expression+scaling used in a function or graph.</xs:documentation>
+    </xs:annotation>
+      <xs:complexType>
+          <xs:sequence>
+              <xs:sequence maxOccurs="2">
+                  <xs:element name="math" type="mathType"/>
+              </xs:sequence>
+              <xs:element name="formattingOverride" type="mathFormattingType" minOccurs="0"/>
+          </xs:sequence>
+      </xs:complexType>
+  </xs:element>
+  <xs:complexType name="axisGridType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Specifies the segmentation of the axis and the associated formatting properties.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="gridFrequency" default="2">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">The frequency with which grid segments should occur. E.g. a value of three would create three grid segments across the access.</xs:documentation>
+          <xs:documentation source="!" xml:lang="en">The type needs to be updated to a union that allows values 2-99 or nothing.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:simpleContent>
+            <xs:extension base="xs:positiveInteger">
+              <xs:attribute name="auto-grid" type="xs:boolean" use="optional" default="true">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en">Indicates if the gridFrequency setting was user-specified or automatically selected by Mathcad as a "best fit" based on the scale of the axis.</xs:documentation>
+                </xs:annotation>
+              </xs:attribute>
+            </xs:extension>
+          </xs:simpleContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="gridLabels">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">The labels (often numbers from the scale/axis domain) that correlate to the grid segmentation.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="display" type="xs:boolean" use="optional" default="false">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates if the grid labels should be visible or not.</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="gridLines">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">The visible lines of the grid. Grid lines correlate with the spacing of the plot's gridFrequency. I.e. the grid lines can not be scaled independently of the gridFrequency.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="color" type="colorType" use="optional" default="#FFA1A3A6">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">The color of the grid lines.</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="display" type="xs:boolean" use="optional" default="false">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates if the grid lines are visible or not.</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="tickMarks">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Display options for tick marks - the small lines perpendicular to the axis that mark grid line locations</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="display" type="xs:boolean" use="optional" default="false">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates if the tick mark labels should be visible or not.</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="mathFormattingType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">Formatting that can be applied to math regions</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="baseInlineFormattingAttrs"/>
+  </xs:complexType>
+  <xs:complexType name="domainBaseType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The range of values for the axis.</xs:documentation>
+      <xs:documentation source="design-decision" xml:lang="en">This base type contains all the entities and properties of a generic axis domain. The attributes of this type are restricted in the local domain instances to allow a uniform structure across all instances (which permits better serialization code) but also allows controlled variation in the attribute values which creates a tighter XML model. For example, forcing "auto-scale" on the radial domain to always be false.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="startValue" type="valueType">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">The start value of the axis domain.</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="secondTickValue" type="valueType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">The second tick valueof the axis domain. The start value is subtracted from this value to determine the interval of ticks</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="endValue" type="valueType">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">The end value of the axis domain.</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+    <!-- the next 3 attributes that were overwritten in derived type xyDomainType are changed to meet the derived type requirements.
+         this is done because Xsd.exe and XmlSerializer cannot work with overwritten stuff -->
+    <xs:attribute name="scale-type" type="ws:scaleType" use="required">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">This attribute indicates the type of scale used on the axis.</xs:documentation>
+        <xs:documentation source="design-decision" xml:lang="en">Currently the only options are linear and logarithmic, but could potentially include other types in the future like Probability, Reciprocal, etc.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="allow-negative-values" type="xs:boolean" use="optional" fixed="true">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Allows polar plots to accurately graph negative radii values without performing a phase translation.</xs:documentation>
+        <xs:documentation source="unique" xml:lang="en">This property only applies to the radial scale.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="auto-scale" type="xs:boolean" use="required">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Sets the appropriate axis limit to the first major tick mark beyond the end of the data. When auto scale is disabled, the appropriate axis limits are set right at the data limits.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="fieldType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">
+        Contains information for a region which is updated automatically - the document's filename, the page number the region occurs on, etc.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="text"/>
+      <xs:choice>
+        <xs:element name="pageNumber">
+          <xs:complexType>
+            <xs:attribute name="template" type="pageNumberTemplate" use="optional">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The page number may be displayed in several formats, the template determines which format to use. (e.g. -#-, Page #, Page # of #, etc.)</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="dateSaved">
+          <xs:complexType>
+            <xs:attribute name="template" type="dateSavedTemplate" use="optional">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The date saved may be displayed in several formats, the template determines which format to use. (e.g. mm-dd-yyyy, month dd, yy, etc.)</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="fileName"/>
+        <xs:element name="filePath"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="headerFooterPaneType" mixed="true">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A left/center/right 'pane' in the page header/footer</xs:documentation>
+    </xs:annotation>
+    <xs:sequence minOccurs="0">
+      <xs:element name="image">
+        <xs:complexType>
+          <xs:attribute name="item-idref" type="binaryItemIDType"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="headerFooterRegions">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Collection of regions in headers and footers</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="regions">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Collection of header or footer regions.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="region" type="headerFooterRegionType" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Header or footer region</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="converted-from" type="applicationVersionType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Attribute that specify if the header/footer has been converted from older application version.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="headersContainerType">
+	  <xs:annotation>
+		  <xs:documentation xml:lang="en">Container type for headers - contains both regular header and first-page-header</xs:documentation>
+	  </xs:annotation>
+	  <xs:sequence>
+		  <xs:element name="header" type="headerFooterRegions" minOccurs="0">
+			  <xs:annotation>
+				  <xs:documentation xml:lang="en">The regular header regions</xs:documentation>
+			  </xs:annotation>
+		  </xs:element>
+		  <xs:element name="first-page-header" type="headerFooterRegions" minOccurs="0">
+			  <xs:annotation>
+				  <xs:documentation xml:lang="en">The first page header regions (when different from regular header)</xs:documentation>
+			  </xs:annotation>
+		  </xs:element>
+	  </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="footersContainerType">
+	  <xs:annotation>
+		  <xs:documentation xml:lang="en">Container type for footers - contains both regular footer and first-page-footer</xs:documentation>
+	  </xs:annotation>
+	  <xs:sequence>
+		  <xs:element name="footer" type="headerFooterRegions" minOccurs="0">
+			  <xs:annotation>
+				  <xs:documentation xml:lang="en">The regular footer regions</xs:documentation>
+			  </xs:annotation>
+		  </xs:element>
+		  <xs:element name="first-page-footer" type="headerFooterRegions" minOccurs="0">
+			  <xs:annotation>
+				  <xs:documentation xml:lang="en">The first page footer regions (when different from regular footer)</xs:documentation>
+			  </xs:annotation>
+		  </xs:element>
+	  </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="includeWorksheetErrorWarningData">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Include Worksheet Error/Warning data</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="code" type="xs:string" use="required"/>
+    <xs:attribute name="fileName" type="xs:string" use="required"/>
+    <xs:attribute name="indexes" type="xs:string" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="includeWorksheetType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Include worksheet region content</xs:documentation>
+    </xs:annotation>
+    <!--xs:group ref="p:annotClass"/-->
+    <xs:sequence>
+      <xs:element name="error" type="includeWorksheetErrorWarningData" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">errors of the include itself or its children</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="warning" type="includeWorksheetErrorWarningData" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">warnings of the include itself or its children</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="href" type="xs:string" use="required"/>
+    <xs:attribute name="last-saved-date" type="xs:string" use="required"/>
+    <xs:attribute name="used-cache" type="xs:boolean" use="optional" default="true"/>
+    <xs:attributeGroup ref="disableCalcAttr"/>
+    <xs:attribute name="item-idref" type="ST_RelationshipId" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="linkType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Hyperlinks on regions</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="linkAttrs"/>
+  </xs:complexType>
+  <xs:complexType name="mathType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Math region</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:choice>
+        <xs:group ref="ml:expressionClass"/>
+      </xs:choice>
+      <xs:element name="resultFormat" type="resultFormatType" minOccurs="0"/>
+      <xs:element name="formattingOverride" type="mathFormattingType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="optimize" type="xs:boolean" use="optional" default="false"/>
+    <xs:attributeGroup ref="disableCalcAttr"/>
+    <xs:attribute name="error" type="xs:string" use="optional"/>
+    <xs:attribute name="push-down" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="resultRef" type="xs:int" use="optional"/>
+    <xs:attribute name="showLhsOfDefinition" type="xs:boolean" use="optional" default="true"/>
+    <xs:attribute name="visibilityLhsOfDefinition" type="LhsOfDefinitionVisibility" default="Visible" use="optional" />
+    <xs:attribute name="symbolicEvalKeywordsVisibilityState" type="xs:boolean" default="true" use="optional" />
+  </xs:complexType>
+  <xs:complexType name="matrixFormatType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">Formatting options for matrices</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="nestedMatrixFormats" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en-US">Collection of matrix formats to apply to elements of the matrix if that element is a matrix</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="nestedMatrixFormat" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation xml:lang="en-US">Matrix formatting to apply to a matrix at the row,col position of the parent matrix.</xs:documentation>
+              </xs:annotation>
+              <xs:complexType>
+                <xs:complexContent>
+                  <xs:extension base="matrixFormatType">
+                    <xs:attribute name="position" type="tableCoordinateType" use="required">
+                      <xs:annotation>
+                        <xs:documentation xml:lang="en-US">Position (0-based row and column index) in parent matrix where this matrix format applies</xs:documentation>
+                      </xs:annotation>
+                    </xs:attribute>
+                  </xs:extension>
+                </xs:complexContent>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="expand-nested-arrays" type="xs:boolean" use="optional" default="false">
+      <xs:annotation>
+        <xs:documentation xml:lang="en-US">Determine if nested matrices (arrays) should be expanded (with their elements displayed) or collapsed (displayed in a generic fashion, e.g. only the size of the nested matrix is displayed).</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="size" type="tableSizeType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en-US">Size (rows,columns) of the maximum display window on the matrix. If the matrix has more rows or more columns some elements will not be displayed.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="offset" type="tableCoordinateType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en-US">The 0-based position (row,column) of the element to in the top left corner of the display window IF the matrix contains elements to fill the display window with that element in the top left. Otherwise the window will be shifted to be filled, and the element in the top left adjusted accordingly.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="show-indices" type="xs:boolean" use="optional" default="false">
+      <xs:annotation>
+        <xs:documentation xml:lang="en-US">Always (even when region is not active) display the row and column indices alongside of the matrix element grid.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="plotType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A 2D plot region. 3D plots are represented with "component" regions.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+        <xs:choice>
+            <xs:element name="polarPlot" type="polarPlotType">
+                <xs:annotation>
+                    <xs:documentation xml:lang="en">See polarPlotType definition.</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="xyPlot" type="xyPlotType">
+                <xs:annotation>
+                    <xs:documentation xml:lang="en">See xyPlotType definition.</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="contourPlot" type="contourPlotType">
+                <xs:annotation>
+                    <xs:documentation xml:lang="en">See contourPlotType definition.</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="plot3D" type="Plot3DType">
+                <xs:annotation>
+                    <xs:documentation xml:lang="en">See contourPlotType definition.</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:choice>
+    </xs:sequence>
+    <xs:attributeGroup ref="disableCalcAttr"/>
+    <xs:attributeGroup ref="backgroundTypeAttr"/>
+    <xs:attribute name="origin-positioning" type="xs:boolean" use="optional" default="false">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates if the origin positioning functionality for the plot is turned on or off.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="show-axis-expressions" type="xs:boolean" use="optional" default="true">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates if the Show Axis expressions functionality for the plot is turned on or off.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attributeGroup ref="optionalDimensionAttrs">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The height and width of the plot. By default, Mathcad auto-sizes plots, but the user may also manually adjust the dimensions.</xs:documentation>
+      </xs:annotation>
+    </xs:attributeGroup>
+  </xs:complexType>
+  <xs:complexType name="plotBaseType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The base type for 2D plots. This structure contains the common values shared by polar and xy plots.</xs:documentation>
+    </xs:annotation>  
+    <xs:sequence>
+        <xs:element name="title" minOccurs="0"/>
+        <xs:element name="legend" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation source="en" xml:lang="en">Display options for the plot legend.</xs:documentation>
+          <xs:documentation source="design-decision" xml:lang="en">Although the legend contains a small amount of attributes now, it has been separated into it's own element to allow for more properties later, like border options, additional text, text formatting, explicit positioning, etc.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="legend-label-items" minOccurs="0">
+                    <xs:annotation>
+                        <xs:documentation xml:lang="en">
+                            Container element for legend label (rich text) items.
+                        </xs:documentation>
+                    </xs:annotation>
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="legend-label-item" type="textType" minOccurs="0" maxOccurs="unbounded"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>  
+          <xs:attribute name="display" type="xs:boolean" use="optional" default="false">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates if the legend should be visible or not.</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="position" use="optional" default="below">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates the position (relative to the plot boundaries) at which the legend should render.</xs:documentation>
+              <xs:documentation source="design-decision" xml:lang="en">Although these positioning options are not yet implemented on Polar plots, the've been included in the schema so that this functionality may be easily added to Polar plots.</xs:documentation>
+            </xs:annotation>
+            <xs:simpleType>
+              <xs:restriction base="xs:string">
+                <xs:enumeration value="top-left">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Positions the legend in the top-left corner of the drawn graph.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+                <xs:enumeration value="top-right">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Positions the legend in the top-right corner of the drawn graph.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+                <xs:enumeration value="bottom-left">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Positions the legend in the bottom-left corner of the drawn graph.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+                <xs:enumeration value="bottom-right">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Positions the legend in the bottom-right corner of the drawn graph.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+                <xs:enumeration value="below">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Positions the legend at the bottom of the plot region, below the axis arguments and the drawn graph.</xs:documentation>
+                  </xs:annotation>
+                </xs:enumeration>
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+          <xs:attribute name="show-border" type="xs:boolean" use="optional" default="false"/>
+          <xs:attribute name="legendWidth" type="xs:double" use="optional"/>
+        </xs:complexType>
+      </xs:element>
+        <xs:element name="traces">
+        <xs:complexType>
+          <xs:annotation>
+            <xs:documentation xml:lang="en">A container element for plot traces.</xs:documentation>
+          </xs:annotation>
+          <xs:sequence>
+            <xs:element name="trace" type="trace2DType" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+        <xs:element name="graph-size" type="SizeType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="trace2DType">
+    <xs:complexContent>
+      <xs:extension base="traceBaseType">
+        <xs:sequence>
+          <xs:element name="traceLabel" type="labelType" minOccurs="0">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">A descriptive label for the trace. This value is also used in the legend.</xs:documentation>
+            </xs:annotation>
+          </xs:element>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="trace3DType">
+    <xs:complexContent>
+      <xs:extension base="traceBaseType">
+        <xs:attribute name="SurfaceFill" type="colorType" use="optional">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">Indicates the color for surface fill (if stored).</xs:documentation>
+          </xs:annotation>
+        </xs:attribute>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="traceBaseType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The visual information (lines, symbols, etc.) that indicate the data points on the plot.</xs:documentation>
+      <xs:documentation source="design-decision" xml:lang="en">The trace element is structured to have a trace type as a text node, and attributes that are properties of that trace type. The trace type was not listed as another attribute since all types do not universally share the same properties. For example, the "step" type of trace does not allow the symbol or symbol-weight properties to be set. Although the schema does not currently restrict the properties at this detail, separating the properties from the type makes that type of restriction easier to implement in the future if need be.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="traceStyle" type="traceStyleType"/>
+    </xs:sequence>
+    <xs:attribute name="num-of-points" type="xs:integer" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates the number of points of the trace.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="resultRef" type="xs:int" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SizeType">
+    <xs:attribute name="width" type="xs:double" use="required"/>
+    <xs:attribute name="height" type="xs:double" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="IntegerSizeType">
+    <xs:attribute name="width" type="xs:int" use="required"/>
+    <xs:attribute name="height" type="xs:int" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="polarPlotType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A 2D polar plot.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="ws:plotBaseType">
+       <xs:sequence>
+          <xs:element name="plotTitle" type="plotTitleType" minOccurs="0">
+              <xs:annotation>
+                  <xs:documentation xml:lang="en">The title of the 2D plot.</xs:documentation>
+              </xs:annotation>
+          </xs:element>
+          <xs:element name="axes">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">A container element for the plot axes.</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="angularAxis">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">The angular axis of a 2D plot.</xs:documentation>
+                  </xs:annotation>
+                  <xs:complexType>
+                    <xs:complexContent>
+                      <xs:extension base="axisBaseType">
+                        <xs:sequence>
+                          <xs:element name="angularDomain" type="xyDomainType">
+                            <xs:annotation>
+                              <xs:documentation xml:lang="en">The scale for the angular axis.</xs:documentation>
+                            </xs:annotation>
+                          </xs:element>
+                        </xs:sequence>
+                        <xs:attribute name="legend-position" type="xLegendPosition" use="optional" default="PlotBoundaryBottom">
+                          <xs:annotation>
+                            <xs:documentation xml:lang="en">Indicates legend position of the X axis.</xs:documentation>
+                          </xs:annotation>
+                        </xs:attribute>
+                      </xs:extension>
+                    </xs:complexContent>
+                  </xs:complexType>
+                </xs:element>
+                <xs:element name="radialAxis">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">The radial axis of a polar plot.</xs:documentation>
+                  </xs:annotation>
+                  <xs:complexType>
+                    <xs:complexContent>
+                      <xs:extension base="axisBaseType">
+                        <xs:sequence>
+                          <xs:element name="radialDomain" type="xyDomainType">
+                            <xs:annotation>
+                              <xs:documentation xml:lang="en">The scale for the radial axis.</xs:documentation>
+                            </xs:annotation>
+                          </xs:element>
+                        </xs:sequence>
+                        <xs:attribute name="legend-position" type="yLegendPosition" use="optional" default="PlotBoundaryLeft">
+                          <xs:annotation>
+                            <xs:documentation xml:lang="en">Indicates legend position of the Y axis.</xs:documentation>
+                          </xs:annotation>
+                        </xs:attribute>
+                      </xs:extension>
+                    </xs:complexContent>
+                  </xs:complexType>
+                </xs:element>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>  
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="Plot3DType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A type used for 3d plots.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="traces">
+        <xs:complexType>
+          <xs:annotation>
+            <xs:documentation xml:lang="en">A container element for plot traces.</xs:documentation>
+          </xs:annotation>
+          <xs:sequence>
+            <xs:element name="trace3D" type="trace3DType" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="graph-size" type="SizeType" minOccurs="0"/>
+      <xs:element name="axes" type="axes3Type"/>
+      <xs:element name="plotEquations">
+        <xs:complexType>
+          <xs:annotation>
+            <xs:documentation xml:lang="en">A container element for the plotEquations used in plots.</xs:documentation>
+          </xs:annotation>
+          <xs:sequence>
+            <xs:element ref="plotEquation" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="CameraTransformMatrix" type="MatrixOfDoubles" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Contains the 4x4 matrix representing the current camera transformation for the 3D graph</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="CameraType" default="Perspective" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Specifies the kind of camrea used</xs:documentation>
+        </xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="Perspective"/>
+            <xs:enumeration value="Orthographic"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="equal-scale" type="xs:boolean" use="optional" default="false"/>
+  </xs:complexType>
+  <xs:complexType name="renderingType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Contains a reference to the binary content that renders the embedded math region as an image. This is the binary image data as opposed to the binary data that represents the live calculation or region data (e.g. component).</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="item-idref" type="binaryItemIDType" use="required">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The item-id value of the binary image data for this region.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="annotationListType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Collection of conversion-loss annotations.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="annotation" type="xs:string" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">single annotation type</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="regionBase">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Base data for all regions</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="regionAttrs"/>
+  </xs:complexType>
+  <xs:complexType name="regionInWhiteboardBase">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Base data for all regions that are positioned in a whiteboard</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="regionBase">
+        <xs:attribute name="top" type="pageUnitType" use="required">
+          <xs:annotation>
+            <xs:documentation xml:lang="en-US">The top (y offset) of the region in its containing whiteboard</xs:documentation>
+          </xs:annotation>
+        </xs:attribute>
+        <xs:attribute name="left" type="pageUnitType" use="required">
+          <xs:annotation>
+            <xs:documentation xml:lang="en-US">The left (x offset) of the region in its containing whiteboard</xs:documentation>
+          </xs:annotation>
+        </xs:attribute>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="regionInTextBase">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Base data for all regions that are embedded in flowable text</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="regionBase">
+        <xs:attribute name="text-caret-position" type="xs:nonNegativeInteger">
+          <xs:annotation>
+            <xs:documentation xml:lang="en-US">The symbol offset from the start of the FlowDocument where this region should be inserted.</xs:documentation>
+          </xs:annotation>
+        </xs:attribute>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:group name="regionBaseElement">
+    <xs:sequence>
+      <xs:element name="mc14-conversion-loss-annotations" type="annotationListType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:group>
+  <xs:complexType name="worksheetRegionType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Base type for a Mathcad worksheet region</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="regionInWhiteboardBase">
+        <xs:sequence>
+          <xs:choice>
+            <xs:group ref="commonRegions"/>
+            <xs:element name="oldAnimation">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Legacy animation region support</xs:documentation>
+              </xs:annotation>
+              <xs:complexType>
+                <xs:attribute name="href" type="xs:anyURI" use="required"/>
+                <xs:attribute name="is-in-shadow" type="xs:boolean" use="required"/>
+                <xs:attribute name="trackbar-height" type="xs:float" use="required"/>
+                <xs:attribute name="orig-width" type="xs:float" use="required"/>
+                <xs:attribute name="orig-height" type="xs:float" use="required"/>
+              </xs:complexType>
+            </xs:element>
+            <xs:element name="Area" type="AreaType"/>
+            <xs:element name="pageBreak">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Page break region content</xs:documentation>
+              </xs:annotation>
+              <xs:complexType/>
+            </xs:element>
+            <xs:element name="plot" type="plotType"/>
+            <xs:element name="solveblock" type="solveBlockType"/>
+            <xs:element name="excelComponent" type="excelComponentType"/>
+            <xs:element name="chartComponent" type="chartComponentType"/>
+            <xs:element name="reference" type="includeWorksheetType"/>
+            <xs:element name="oleObject" type="oleObjectRegionType"/>
+            <xs:element name="ProtectedItem" type="ProtectedItemType"/>
+          </xs:choice>
+          <xs:element name="metadata" minOccurs="0">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Region metadata</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="customValue" type="userValueType" minOccurs="0" maxOccurs="unbounded"/>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="indexes" minOccurs="0">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Authoring mode index phrases</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:sequence maxOccurs="unbounded">
+                <xs:element name="phrase" type="xs:string">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Phrase that displays in a help index</xs:documentation>
+                  </xs:annotation>
+                </xs:element>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="rendering" minOccurs="0">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">If specified, contains some sort of rendering of the region (picture, svg, etc)</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="element-image-map" minOccurs="0">
+                  <xs:complexType>
+                    <xs:sequence maxOccurs="unbounded">
+                      <xs:element name="box">
+                        <xs:complexType>
+                          <xs:attribute name="expr-idref" type="xs:nonNegativeInteger" use="required"/>
+                          <xs:attributeGroup ref="rectAttrs"/>
+                        </xs:complexType>
+                      </xs:element>
+                    </xs:sequence>
+                  </xs:complexType>
+                </xs:element>
+              </xs:sequence>
+              <xs:attribute name="item-idref" type="binaryItemIDType" use="required"/>
+            </xs:complexType>
+          </xs:element>
+          <xs:group ref="regionBaseElement"/>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="headerFooterRegionType">
+    <xs:complexContent>
+      <xs:extension base="regionInWhiteboardBase">
+        <xs:sequence>
+          <xs:choice>
+            <xs:group ref="commonRegions"/>
+            <xs:element name="fieldText" type="fieldType">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">A region which is updated automatically, so that it displays information such as the document's filename, the page number the region occurs on, etc.</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="excelComponent" type="excelComponentType"/>
+            <xs:element name="chartComponent" type="chartComponentType"/>
+            <xs:element name="oleObject" type="oleObjectRegionType"/>
+          </xs:choice>
+          <xs:group ref="regionBaseElement"/>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="cachedWorksheetRegionType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">Type for any region in a cachedWorksheet</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="regionInWhiteboardBase">
+        <xs:sequence>
+          <xs:choice>
+            <xs:group ref="mathRegions"/>
+            <xs:element name="reference" type="includeWorksheetType"/>
+            <xs:element name="solveblock" type="solveBlockType"/>
+            <xs:element name="excelComponent" type="excelComponentType"/>
+            <xs:element name="chartComponent" type="chartComponentType"/>
+            <xs:element name="Area" type="AreaType"/>
+            <xs:element name="text" type="textType"/>            
+            <xs:element name="ProtectedItem" type="ProtectedItemType"/>
+          </xs:choice>
+          <xs:group ref="regionBaseElement"/>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="excelComponentRegionType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Regions allowed in excel component.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="regionInWhiteboardBase">
+        <xs:sequence>
+          <xs:choice>
+            <xs:group ref="commonRegions"/>
+            <xs:element name="excelTable" type="excelContainerType"/>
+          </xs:choice>
+          <xs:group ref="regionBaseElement"/>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="chartComponentRegionType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Regions allowed in Chart component.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="regionInWhiteboardBase">
+        <xs:sequence>
+          <xs:choice>
+            <xs:group ref="commonRegions"/>
+            <xs:element name="chartOleObject" type="chartContainerType"/>
+          </xs:choice>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="solveBlockRegionType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Regions allowed in solve blocks.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="regionInWhiteboardBase">
+        <xs:sequence>
+          <xs:choice>
+            <xs:group ref="commonRegions"/>
+            <xs:element name="plot" type="plotType"/>
+            <xs:element name="reference" type="includeWorksheetType"/>
+            <xs:element name="oleObject" type="oleObjectRegionType"/>
+          </xs:choice>
+          <xs:group ref="regionBaseElement"/>
+        </xs:sequence>
+        <xs:attribute name="solve-block-category" use="optional">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">Category of this region describing its role in the solve block (if it has one). A child region of the solve block can be the solver, a guess value, or a constraint. If the region is not one of these it is considered a non-participatory region and this attribute will not be set.</xs:documentation>
+          </xs:annotation>
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="constraint">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en">Constraint expressions for the solver</xs:documentation>
+                </xs:annotation>
+              </xs:enumeration>
+              <xs:enumeration value="guess-value">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en">definitions of initial guess values to use when computing the solver.</xs:documentation>
+                </xs:annotation>
+              </xs:enumeration>
+              <xs:enumeration value="solver">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en">The solver expression for the solveblock. Must contain one of the solver functions; find, minerr, minimize, maximize or odesolve. Will usually be an evaluation or definition.</xs:documentation>
+                </xs:annotation>
+              </xs:enumeration>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:attribute>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="textEmbeddedRegionType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Regions allowed in text regions.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="regionInTextBase">
+        <xs:sequence>
+          <xs:element ref="math"/>
+          <xs:group ref="regionBaseElement"/>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="mathBoardType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">base type for Excel Component and Solve Block</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="disableCalcAttr"/>
+  </xs:complexType>
+  <xs:complexType name="solveBlockType">
+    <xs:complexContent>
+      <xs:extension base="mathBoardType">
+        <xs:sequence>
+          <xs:element name="regions">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Collection of SolveBlock Control children.</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="region" type="solveBlockRegionType" minOccurs="0" maxOccurs="unbounded">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Child Element Region</xs:documentation>
+                  </xs:annotation>
+                </xs:element>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="oleComponentSectionType">
+    <xs:attribute name="Visibility" type="OleComponentSectionVisibility" default="Visible"/>
+    <xs:attribute name="Height" type="xs:double" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="excelComponentType">
+    <xs:complexContent>
+      <xs:extension base="mathBoardType">
+        <xs:sequence>
+          <xs:element name="regions">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Collection of Excel Component regions.</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="region" type="excelComponentRegionType" minOccurs="0" maxOccurs="unbounded">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Child Element Region</xs:documentation>
+                  </xs:annotation>
+                </xs:element>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="InputSection" type="oleComponentSectionType" minOccurs="0"/>
+          <xs:element name="OutputSection" type="oleComponentSectionType" minOccurs="0"/>
+        </xs:sequence>
+        <xs:attribute name="resultRef" type="xs:int" use="optional"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="oleBaseContainerType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">OLE base container</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="OleViewportSize" type="SizeType" minOccurs="0" maxOccurs="1"/>
+    </xs:sequence>
+    <xs:attribute name="item-idref" type="ST_RelationshipId" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="excelContainerType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Excel table region content</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="oleBaseContainerType">
+        <xs:attribute name="IsIcon" type="xs:boolean" default="false"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="oleObjectRegionType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Ole Object Region</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="oleBaseContainerType">
+        <xs:attribute name="AutoResize" type="xs:boolean" use="required"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="chartComponentType">
+    <xs:complexContent>
+      <xs:extension base="mathBoardType">
+        <xs:sequence>
+          <xs:element name="regions">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Collection of Chart Component regions.</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="region" type="chartComponentRegionType" minOccurs="0" maxOccurs="unbounded">
+                  <xs:annotation>
+                    <xs:documentation xml:lang="en">Child Element Region</xs:documentation>
+                  </xs:annotation>
+                </xs:element>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="InputSection" type="oleComponentSectionType" minOccurs="0"/>
+        </xs:sequence>
+        <xs:attribute name="resultRef" type="xs:int" use="optional"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="chartContainerType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Chart OLE Object</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="oleBaseContainerType">
+        <xs:sequence>
+          <xs:element name="SizeInPixels" type="IntegerSizeType" minOccurs="0"/>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="resultFormatType">
+      <xs:annotation>
+      <xs:documentation xml:lang="en-US">Controls the format and display of numeric (not symbolic) calculation results.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:choice minOccurs="0">
+        <xs:element name="general">
+          <xs:complexType>
+            <xs:complexContent>
+              <xs:extension base="resultFormatGeneralType"/>
+            </xs:complexContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="decimal" type="resultFormatDecimalType"/>
+        <xs:element name="scientific" type="resultFormatScientificType"/>
+        <xs:element name="engineering" type="resultFormatEngineeringType"/>
+        <xs:element name="fraction" type="resultFormatFractionType"/>
+        <xs:element name="percent" type="resultFormatPercentType"/>
+      </xs:choice>
+      <xs:element name="matrix" type="matrixFormatType" minOccurs="0"/>
+      <xs:element name="unit" minOccurs="0">
+        <xs:complexType>
+          <xs:attribute name="format-units" type="xs:boolean" use="optional" default="true"/>
+          <xs:attribute name="simplify-units" type="xs:boolean" use="optional" default="true"/>
+          <xs:attribute name="fractional-unit-exponent" type="xs:boolean" use="optional" default="false"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="table" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">In Mathcad 14, the table result format is stored by serializing the table component (which saves all of the relevant table properties). Although the schema allows this element on the default document resultFormat, it is only used on local region results.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="item-idref" type="binaryItemIDType" use="optional"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="numeric-only" type="xs:boolean" default="true"/>
+  </xs:complexType>
+  <xs:complexType name="resultFormatGeneralType">
+    <xs:annotation>
+      <xs:documentation>Type for General number format applied to specific math region</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatGeneralAttrs"/>
+  </xs:complexType>
+  <xs:complexType name="resultFormatDecimalType">
+    <xs:annotation>
+      <xs:documentation>Type for Decimal number format applied to specific math region</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatDecimalAttrs"/>
+  </xs:complexType>
+  <xs:complexType name="resultFormatScientificType">
+    <xs:annotation>
+      <xs:documentation>Type for Scientific number format applied to specific math region</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatScientificAttrs"/>
+  </xs:complexType>
+  <xs:complexType name="resultFormatEngineeringType">
+    <xs:annotation>
+      <xs:documentation>Type for Engineering number format applied to specific math region</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatEngineeringAttrs"/>
+  </xs:complexType>
+  <xs:complexType name="resultFormatFractionType">
+    <xs:annotation>
+      <xs:documentation>Type for Fraction number format applied to specific math region</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatFractionAttrs"/>
+  </xs:complexType>
+  <xs:complexType name="resultFormatPercentType">
+    <xs:annotation>
+      <xs:documentation>Type for Percent number format applied to specific math region</xs:documentation>
+    </xs:annotation>
+    <xs:attributeGroup ref="overridableResultFormatPercentAttrs"/>
+  </xs:complexType>
+  <xs:complexType name="userValueType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">User defined metadata. It must be named and has a type for simple validation. In general, there is an unlimited sequence of elements with this type.</xs:documentation>
+    </xs:annotation>
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="name" type="xs:string" use="required"/>
+        <xs:attribute name="type" use="required">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="date"/>
+              <xs:enumeration value="number"/>
+              <xs:enumeration value="text"/>
+              <xs:enumeration value="yesno"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:attribute>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:complexType name="valueType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A container Type for mathematical values.</xs:documentation>
+      <xs:documentation source="design-decision" xml:lang="en">This Type was defined separately (rather than just referencing the existing ml:expressionClass) because it is used as a base type for extensions that add other properties not included in the ml:expressionClass.</xs:documentation>
+    </xs:annotation>
+    <xs:group ref="ml:expressionClass" minOccurs="0"/>
+    <xs:attribute name="resultRef" type="xs:int" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="xyDomainType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The scale properties for an x or y axis on an xy 2D plot.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:restriction base="domainBaseType">
+        <xs:sequence>
+          <xs:element name="startValue" type="valueType"/>
+          <xs:element name="secondTickValue" type="valueType" minOccurs="0"/>
+          <xs:element name="endValue" type="valueType"/>
+        </xs:sequence>
+      </xs:restriction>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:simpleType name="commonLegendPositions">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The x and y axis common legend positions.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="AxisAttachedTopRight">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">AxisAttachedTopRight positions the legend to the right of the upper part of the y axis, or above the right part of the x axis. The position is attached, meaning that the legend moves along with the axis.</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="AxisAttachedBottomRight">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">AxisAttachedBottomRight positions the legend to the right of the lower part of the y axis, or under the right part of the x axis. The position is attached, meaning that the legend moves along with the axis.</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="AxisAttachedTopLeft">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">AxisAttachedTopLeft positions the legend to the left of the upper part of the y axis, or above the left part of the x axis. The position is attached, meaning that the legend moves along with the axis.</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="AxisAttachedBottomLeft">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">AxisAttachedBottomLeft positions the legend to the left of the lower part of the y axis, or under the left part of the x axis. The position is attached, meaning that the legend moves along with the axis.</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="commonTitlePositions">
+          <xs:restriction base="xs:string">
+              <xs:enumeration value="PlotBoundaryBottom">
+                  <xs:annotation>
+                      <xs:documentation xml:lang="en">PlotBoundaryBottom positions the title to the bottom of graph. The position is boundary, meaning that the will not moves along with the axis.</xs:documentation>
+                  </xs:annotation>
+              </xs:enumeration>
+              <xs:enumeration value="PlotBoundaryTop">
+                  <xs:annotation>
+                      <xs:documentation xml:lang="en">PlotBoundaryTop positions the title to the top of graph. The position is boundary, meaning that the title will not moves along with the axis.</xs:documentation>
+                  </xs:annotation>
+              </xs:enumeration>
+          </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="tableCoordinateType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">A table coordinate specified as row,column.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(0|([1-9]\d*)),(0|([1-9]\d*))"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="tableSizeType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">The size of a table specified as rows,columns.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(0,0)|([1-9]\d*,[1-9]\d*)"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="yLegendPosition">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The Y axis legend positions.</xs:documentation>
+    </xs:annotation>
+    <xs:union memberTypes="commonLegendPositions">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="PlotBoundaryLeft">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">PlotBoundaryLeft positions the legend to the left of graph. The position is boundary, meaning that the legend will not moves along with the axis.</xs:documentation>
+            </xs:annotation>
+          </xs:enumeration>
+          <xs:enumeration value="PlotBoundaryRight">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">PlotBoundaryRight positions the legend to the right of graph. The position is boundary, meaning that the legend will not moves along with the axis.</xs:documentation>
+            </xs:annotation>
+          </xs:enumeration>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+  <xs:simpleType name="xLegendPosition">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The X axis legend positions.</xs:documentation>
+    </xs:annotation>
+    <xs:union memberTypes="commonLegendPositions">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="PlotBoundaryBottom">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">PlotBoundaryBottom positions the legend to the bottom of graph. The position is boundary, meaning that the legend will not moves along with the axis.</xs:documentation>
+            </xs:annotation>
+          </xs:enumeration>
+          <xs:enumeration value="PlotBoundaryTop">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">PlotBoundaryTop positions the legend to the top of graph. The position is boundary, meaning that the legend will not moves along with the axis.</xs:documentation>
+            </xs:annotation>
+          </xs:enumeration>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+  <xs:simpleType name="plotTitlePosition">
+      <xs:annotation>
+          <xs:documentation xml:lang="en">The Plot Title positions.</xs:documentation>
+      </xs:annotation>
+      <xs:union memberTypes="commonTitlePositions">
+          <xs:simpleType>
+              <xs:restriction base="xs:string">
+                  <xs:enumeration value="PlotBoundaryBottom">
+                      <xs:annotation>
+                          <xs:documentation xml:lang="en">PlotBoundaryBottom positions the title to the bottom of graph. The position is boundary, meaning that the title will not move along with the axis.</xs:documentation>
+                      </xs:annotation>
+                  </xs:enumeration>
+                  <xs:enumeration value="PlotBoundaryTop">
+                      <xs:annotation>
+                          <xs:documentation xml:lang="en">PlotBoundaryTop positions the legend to the top of graph. The position is boundary, meaning that the title will not move along with the axis.</xs:documentation>
+                      </xs:annotation>
+                  </xs:enumeration>
+              </xs:restriction>
+          </xs:simpleType>
+      </xs:union>
+  </xs:simpleType>
+  <xs:complexType name="xyPlotType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A 2D x-y plot.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="plotBaseType">
+        <xs:sequence>
+          <xs:element name="plotTitle" type="plotTitleType" minOccurs="0">
+              <xs:annotation>
+                  <xs:documentation xml:lang="en">The title of the 2D plot.</xs:documentation>
+              </xs:annotation>
+          </xs:element>
+          <xs:element name="axes">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">A container element for the plot axes.</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element ref="xAxis"/>
+                <xs:element ref="yAxis" maxOccurs="2"/>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence>
+        <xs:attribute name="equal-scale" type="xs:boolean" use="optional" default="false"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:element name="xAxis">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The x axis of an xy plot.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="axisBaseType">
+          <xs:sequence>
+            <xs:element name="xyDomain" type="xyDomainType">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The scale for the x axis.</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+          <xs:attribute name="legend-position" type="xLegendPosition" use="optional" default="PlotBoundaryBottom">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates legend position of the X axis.</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="yAxis">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The y axis of an xy plot.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="axisBaseType">
+          <xs:sequence>
+            <xs:element name="xyDomain" type="xyDomainType">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The scale for the y axis.</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+          <xs:attribute name="legend-position" type="yLegendPosition" use="optional" default="PlotBoundaryLeft">
+            <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates legend position of the Y axis.</xs:documentation>
+            </xs:annotation>
+          </xs:attribute>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="zAxis">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The z axis of an contour plot.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="axisBaseType">
+          <xs:sequence>
+            <xs:element name="zDomain" type="xyDomainType">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The scale for the z axis.</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+  <xs:complexType name="contourPlotType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A contour plot.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="axes" type="axes3Type"/>
+      <xs:element name="contour">
+        <xs:complexType>
+          <xs:attributeGroup ref="traceStyleAttrs"/>
+          <xs:attribute name="color-scheme" type="colorSchemeType" use="optional" default="rainbow"/>
+          <xs:attribute name="show-lables" type="xs:boolean" use="optional" default="true"/>
+          <xs:attribute name="resultRef" type="xs:int" use="optional"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="graph-size" type="SizeType" minOccurs="0"/>
+      <!-- zEquation better to be inside z-axis as it will be introduced -->
+      <xs:element ref="plotEquation"/>
+    </xs:sequence>
+    <xs:attribute name="equal-scale" type="xs:boolean" use="optional" default="false"/>
+  </xs:complexType>
+  <xs:complexType name="axes3Type">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">An axes collection composed of 3 axes x, y, z used in contour and 3d plots </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element ref="xAxis"/>
+      <xs:element ref="yAxis"/>
+      <xs:element ref="zAxis"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:simpleType name="binaryItemIDType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Identifier of a particular item of binary content</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:nonNegativeInteger"/>
+  </xs:simpleType>
+  <xs:simpleType name="ST_RelationshipId">
+    <xs:annotation>
+      <xs:documentation>Explicit Relationship ID inside package</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+  <xs:simpleType name="charsetType">
+    <xs:annotation>
+      <xs:documentation source="summary" xml:lang="en">Windows font character set</xs:documentation>
+      <xs:documentation source="MS Windows SDK wingdi.h" xml:lang="en">
+        The minimum windows charset value is ANSI_CHARSET (0) and the maximum charset value is OEM_CHARSET (255).
+        Two other special charset values are DEFAULT_CHARSET (1) and SYMBOL_CHARSET (2)
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:nonNegativeInteger">
+      <xs:maxInclusive value="255"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="colorType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">RGB color specifed using HTML color #hhh or #hhhhhh syntax, or ARGB as #hhhhhhhh.</xs:documentation>
+      <xs:documentation xml:lang="en-US">The A of the ARGB value is the alpha value which indicates the transparency of the color, 0 represents a fully transparent color, and 255 represents a fully opaque color. </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="#([\da-fA-F]{3}|[\da-fA-F]{6}|[\da-fA-F]{8})"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="traceLineStyle">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="Solid"/>
+      <xs:enumeration value="Dot"/>
+      <xs:enumeration value="Dash"/>
+      <xs:enumeration value="DashDot"/>
+      <xs:enumeration value="DashDotDot"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="labelType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A basic element structure that does not permit any text formatting or styling.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+  <xs:simpleType name="pageUnitType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">All graphical positions and sizes are stored as this type.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:double"/>
+  </xs:simpleType>
+  <xs:simpleType name="radixType">
+    <xs:annotation>
+      <xs:documentation>Allowable radix attribute values for number formats</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="dec"/>
+      <xs:enumeration value="bin"/>
+      <xs:enumeration value="oct"/>
+      <xs:enumeration value="hex"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="scaleType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">This type enumerates the types of scale (value distribution) used on the axis.</xs:documentation>
+      <xs:documentation source="design-decision" xml:lang="en">Currently the only options are linear and logarithmic, but could potentially include other types in the future like Probability, Reciprocal, etc.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="linear"/>
+      <xs:enumeration value="logarithmic"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="tabListType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Text block attribute type for a list of tab stops</xs:documentation>
+    </xs:annotation>
+    <xs:union>
+      <xs:simpleType>
+        <xs:list itemType="pageUnitType"/>
+      </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="inherit"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+  <xs:complexType name="traceStyleType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">This element specifies the type of trace and its formatting properties.</xs:documentation>
+    </xs:annotation>
+    <xs:simpleContent>
+      <xs:extension base="traceStyleEnumCommonType">
+        <xs:attributeGroup ref="traceStyleAttrs"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:simpleType name="traceStyleEnumCommonType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">This type lists the allowed trace styles.</xs:documentation>
+      <xs:documentation source="design-decision" xml:lang="en">The error type requires that there be a least two traces, but this is this validation we'll do outside of the schema layer.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="lines">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Connects each data point with a line.</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="columns">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Draws each data point as column.</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="effects">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Draws each data point as effects</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="boxes">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Draws each data point as box</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="bars">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Draws each data point as bar</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="errors">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Draws each data point as error</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="stems">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Draws each data point as stem</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="waterfall">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Draws series of lines</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <!--                      This type lists the allowed trace styles of 3d plots. -->
+      <xs:enumeration value="surface">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Connect 3D points as Surface</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="curve">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Connect 3D points as Curve</xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+      <xs:enumeration value="undefined">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">
+            The styles for 3d are not explicitly user set, they are calculated from result format.
+            When result is and error; no specific style can be calculated from result, then used undefined value
+          </xs:documentation>
+        </xs:annotation>
+      </xs:enumeration>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="traceWeightType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Controls trace thickness. Use 0.25 for fine curves and 9 for thick curves.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:double">
+      <xs:minInclusive value="0.25"/>
+      <xs:maxInclusive value="9"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="colorSchemeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="none"/>
+      <xs:enumeration value="rainbow"/>
+      <xs:enumeration value="grayscale"/>
+      <xs:enumeration value="gamma"/>
+      <xs:enumeration value="topographical"/>
+      <xs:enumeration value="blue"/>
+      <xs:enumeration value="red"/>
+      <xs:enumeration value="green"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="traceSymbolType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="none"/>
+      <xs:enumeration value="x"/>
+      <xs:enumeration value="plus"/>
+      <xs:enumeration value="circle"/>
+      <xs:enumeration value="rectangle"/>
+      <xs:enumeration value="rhombus"/>
+      <xs:enumeration value="point"/>
+      <xs:enumeration value="star"/>
+      <xs:enumeration value="triangle"/>
+      <xs:enumeration value="filledRectangle"/>
+      <xs:enumeration value="filledRhombus"/>
+      <xs:enumeration value="filledCircle"/>
+      <xs:enumeration value="filledTriangle"/>
+      <xs:enumeration value="filledStar"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="plotTitleType">
+      <xs:annotation>
+          <xs:documentation xml:lang="en">
+              Specifies the segmentation of the plot title and the associated formatting properties.
+          </xs:documentation>
+      </xs:annotation>
+      <xs:sequence>
+          <xs:element name="title" type="textType" minOccurs="0">
+              <xs:annotation>
+                  <xs:documentation xml:lang="en">The text content of the plot title</xs:documentation>
+              </xs:annotation>
+          </xs:element>
+      </xs:sequence>
+      <xs:attribute name="display" type="xs:boolean" use="optional" default="false"/>
+      <xs:attribute name="title-position" type="plotTitlePosition" use="optional" default="PlotBoundaryTop">
+          <xs:annotation>
+              <xs:documentation xml:lang="en">Indicates plot Title Position.</xs:documentation>
+          </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="is-vertical" type="xs:boolean" use="optional">
+          <xs:annotation>
+              <xs:documentation xml:lang="en">
+                  Indicates if the plot title item is vertically oriented (rotated).
+              </xs:documentation>
+          </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="show-border" type="xs:boolean" use="optional" default="false"/>
+  </xs:complexType>
+  <xs:attributeGroup name="traceStyleAttrs">
+    <xs:attribute name="color" type="colorType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates the color of the trace.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="symbol" type="traceSymbolType" use="optional" default="none">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The Symbol drop-down list specifies a symbol for each point on the curve. Pull down the drop-down list to choose from the ten styles of opened and closed symbols.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="symbol-weight" type="traceWeightType" use="optional" default="1">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The Symbol Weight specifies a size for each symbol on the curve, independent of line size.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="symbol-frequency" type="xs:unsignedInt" use="optional" default="1">
+      <xs:annotation>
+        <xs:documentation source="en" xml:lang="en">The frequency setting specifies how often to plot a symbol. A frequency of 1 means plot a symbol for every plotted point. A frequency of 2 means plot a symbol for every second point, and so on. All available points are used when drawing lines. This setting affects the plotting of symbols only.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="line-style" type="traceLineStyle" use="optional" default="Solid">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The Line setting controls whether the trace is solid, dotted, dashed, or alternating dashes and dots.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="line-weight" type="traceWeightType" use="optional" default="1">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Controls trace thickness. Use 1 for fine curves and 9 for thick curves. Use "p" to make the finest possible curve, a single pixel wide.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="automaticStyle" type="xs:boolean" use="optional" default="false">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">If exists and true, means the line style and symbol for a 3D trace were set automatically by Prime, and should be changed if style type changed </xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:simpleType name="compatType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="MC11"/>
+      <xs:enumeration value="MC12"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="precision">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">
+        Maximum number of digits following a decimal point (binary, octal or hexadecimal point) which should be displayed.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:integer">
+      <xs:minInclusive value="0" id="min-decimal-places-allowed"/>
+      <xs:maxInclusive value="15" id="max-decimal-places-allowed"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="pageNumberTemplate">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">
+        The format that the page number may be displayed (e.g. -#-, Page #, Page # of #, etc.)
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="@PageNo"/>
+      <xs:enumeration value="Page_@PageNo"/>
+      <xs:enumeration value="p._@PageNo"/>
+      <xs:enumeration value="@PageNo_of_@PagesTotal"/>
+      <xs:enumeration value="Page_@PageNo_of_@PagesTotal"/>
+      <xs:enumeration value="-_@PageNo_-"/>
+      <xs:enumeration value="(@PageNo)"/>
+      <xs:enumeration value="@PageNo_(@PagesTotal)"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="dateSavedTemplate">
+    <xs:annotation>
+      <xs:documentation xml:lang="en-US">
+        The formats that the date saved may be displayed (e.g. mm-dd-yyyy, month dd, yy, etc.)
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="mm_dd_yyyy"/>
+      <xs:enumeration value="mm_dd_yy"/>
+      <xs:enumeration value="dd_mm_yyyy"/>
+      <xs:enumeration value="dd_mm_yy"/>
+      <xs:enumeration value="yyyy_mm_dd"/>
+      <xs:enumeration value="System_Short"/>
+      <xs:enumeration value="System_Long"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:group name="commonRegions">
+    <xs:annotation>
+      <xs:documentation>Base regions that could appear in worksheet, header or footer.</xs:documentation>
+    </xs:annotation>
+    <xs:choice>
+      <xs:group ref="mathRegions"/>
+      <xs:element name="picture" type="pictureType">
+        <!-- use type defined outside of elements it is recommended to have generated class same name and not autogenerated-->
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Picture region content</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="text" type="textType"/>
+    </xs:choice>
+  </xs:group>
+  <xs:complexType name = "textType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Defines content of text element.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:annotation>
+        <xs:documentation xml:lang="en">
+          Text can contain flow document. If it does not - the text is stored in a separate package part as XAML package.
+          The package part can be found using item-idref reference id.
+        </xs:documentation>
+      </xs:annotation>
+      <xs:any namespace="http://schemas.microsoft.com/winfx/2006/xaml/presentation" processContents="skip" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Flow document with content of text region.</xs:documentation>
+        </xs:annotation>
+      </xs:any>
+      <xs:element name="regions" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Collection of math regions inside text.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="region" type="textEmbeddedRegionType" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Child Element Region</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="is-text-block" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="item-idref" type="ST_RelationshipId" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="pictureType">
+    <xs:choice minOccurs="0">
+      <!-- remove metafile, it is not supported in prime -->
+      <xs:element name="png" type="basePictureType"/>
+      <xs:element name="bmp" type="basePictureType"/>
+      <xs:element name="gif" type="basePictureType"/>
+      <xs:element name="wdp" type="basePictureType"/>
+      <xs:element name="ico" type="basePictureType"/>
+      <xs:element name="tiff" type="basePictureType"/>
+      <xs:element name="jpg">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="basePictureType">
+              <xs:attribute name="quality" default="75">
+                <xs:simpleType>
+                  <xs:restriction base="xs:integer">
+                    <xs:minInclusive value="1"/>
+                    <xs:maxInclusive value="100"/>
+                  </xs:restriction>
+                </xs:simpleType>
+              </xs:attribute>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="unknown" type="basePictureType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:complexType name="basePictureType">
+    <xs:attributeGroup ref="ws:rasterPictureAttrs"/>
+  </xs:complexType>
+  <xs:group name="mathRegions">
+    <xs:annotation>
+      <xs:documentation>Base math regions that could appear in worksheet, header or footer, and also can be included (and cached) by include worksheet region.</xs:documentation>
+    </xs:annotation>
+    <xs:choice>
+      <xs:element name="spec-table">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">
+            spec table region content,
+            spec tables used for representation of tabular set of data as columns or as rows.
+          </xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence maxOccurs="unbounded">
+            <xs:element name="math" type="mathType"/>
+          </xs:sequence>
+          <xs:attributeGroup ref="disableCalcAttr"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element ref="math"/>
+    </xs:choice>
+  </xs:group>
+  <xs:complexType name="cachedWorksheetType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Collection of regions in cached worksheet</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="regions">
+        <xs:annotation>
+          <xs:documentation xml:lang="en">Collection of regions in cached worksheet.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="region" type="cachedWorksheetRegionType" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">A region in cached worksheet</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element ref="cl:calculation" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:simpleType name="applicationVersionType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Mathcad14"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="worksheetMessageIdType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="NoMessage"/>
+      <xs:enumeration value="ScriptableWarning"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="MatrixOfDoubles">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Matrix of double precision numbers. Contains the matrix rows in a single sequence.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="Cells">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Cell" type="xs:double" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="Rows" type="xs:positiveInteger"/>
+    <xs:attribute name="Columns" type="xs:positiveInteger"/>
+  </xs:complexType>
+  <xs:simpleType name="OleComponentSectionVisibility">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">OLE Component Input/Output sections visibility</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Visible"/>
+      <xs:enumeration value="Collapsed"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="LhsOfDefinitionVisibility">
+  <xs:annotation>
+      <xs:documentation xml:lang="en">LHS of definition visibility</xs:documentation>
+  </xs:annotation>
+  <xs:restriction base="xs:string">
+      <xs:enumeration value="Visible"/>
+      <xs:enumeration value="Hidden"/>
+      <xs:enumeration value="Collapsed"/>
+  </xs:restriction>
+  </xs:simpleType>
+</xs:schema>

@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--Revision History-->
+<!--Date				Iteration	Username    Description
+        19-Jun-2009 CF2-I5 		ElSh        Created
+    02-Aug-2009 beta      MSheykman   saved error message instead of error and arguments
+    06-Aug-2009 RTMI1     dkhitren    define result node to use Math50 schema 
+      22-Feb-2010           mjl			    - (ver=1.1.1) Changed resultData to allow either a numeric or symbolic result
+      25-Feb-2010           mjl			    - (ver 1.0.0) I believe this schema matches what is currently written by the
+                                                    ResultDataSerializer in Prime 1.0 Preview. It did validate a sample instance doc.
+      25-Feb-2010           mjl 	    	- Restored the previous change to allow either a numeric or symbolic result, to
+                                                    the schema which actually matches the instance docs being written.
+      25-Feb-2010           mjl 			  - (ver 1.1.2) I've updated this schema to meet our naming conventions, added
+                                                    comments and otherwise changed it to be what I believe we should write. After
+                                                    I check this in as result.xsd, I will rename it to result10.xsd.
+    06-Sep-2010   I13     ishulzinger	(ver 1.1.3) fixed schema validation
+    08-Feb-2011   I2-03	  dkhitren	  - (ver=1.2.0) bump schema version after relaese of Prime1
+    05-Nov-2012	  I3-10	  dkhitren	  Downport: (ver=1.3.1) 26-Mar-2012   I3-02	  MSheykman	 - (ver=1.3.0) bump schema version for Prime 3.0
+    24-Feb-2014   I4-04   dkhitren    B-134221: 2. Save/Open using reduced results format 
+    04-Jun-2018   I5-12   Kety        (ver 1.5.1) TK-411540, TK-411542: Added tag attribute to resultData
+    15-Sep-2021   I8-07   dkhitren    (ver 1.8.1) STORY-12442860 Add Redefinition Warnings
+-->
+<xs:schema	xmlns="http://schemas.mathsoft.com/result10"
+            xmlns:xs="http://www.w3.org/2001/XMLSchema"
+            xmlns:ml="http://schemas.mathsoft.com/math50"
+            xmlns:rslt="http://schemas.mathsoft.com/result10"
+            targetNamespace="http://schemas.mathsoft.com/result10"
+            elementFormDefault="qualified"
+            attributeFormDefault="unqualified"
+            version="1.8.1">
+    <xs:import namespace="http://schemas.mathsoft.com/math50" schemaLocation="Math50.xsd"/>
+    <xs:element name="resultsList">
+        <xs:annotation>
+            <xs:documentation xml:lang="en-US">Collection of results from the engine (returned to calculatables).</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="resultData" minOccurs="0" maxOccurs="unbounded">
+                    <xs:annotation>
+                        <xs:documentation xml:lang="en">Calculatable result which should be either a value, or an error (possibly multiple errors).</xs:documentation>
+                    </xs:annotation>
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:choice minOccurs="0">
+                                <xs:element ref="ml:result"/>
+                                <xs:element ref="ml:symResult"/>
+                <xs:element ref="ml:Trace2dResult"/>
+                            </xs:choice>
+                            <xs:element name="engineErrors" minOccurs="0">
+                                <xs:annotation>
+                                    <xs:documentation>list of engine errors</xs:documentation>
+                                </xs:annotation>
+                                <xs:complexType>
+                                    <xs:sequence>
+                                        <xs:element name="engineError" type="engineErrorType" maxOccurs="unbounded"/>
+                                    </xs:sequence>
+                                </xs:complexType>
+                            </xs:element>
+                            <xs:element name="Warnings" minOccurs="0">
+                                <xs:annotation>
+                                    <xs:documentation>list of engine redefinition warnings</xs:documentation>
+                                </xs:annotation>
+                                <xs:complexType>
+                                    <xs:sequence>
+                                        <xs:element name="Warning" type="WarningType" maxOccurs="unbounded"/>
+                                    </xs:sequence>
+                                </xs:complexType>
+                            </xs:element>
+                        </xs:sequence>
+                        <xs:attribute name="result-id" type="xs:int" use="required">
+                            <xs:annotation>
+                                <xs:documentation xml:lang="en-US">Unique ID for this resultData in this result document.</xs:documentation>
+                            </xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="calculation-status">
+                            <xs:annotation>
+                                <xs:documentation xml:lang="en-US">Synchronization status of this resultData. Either it is synchronized (up-to-date) with the engine, or pending (some change has occurred causing the engine to need to recompute and send a new result)</xs:documentation>
+                            </xs:annotation>
+                            <xs:simpleType>
+                                <xs:restriction base="xs:string">
+                                    <xs:enumeration value="Synchronized"/>
+                                    <xs:enumeration value="Pending"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:attribute>
+                        <xs:attribute name="tag" type="xs:string" use="optional">
+                            <xs:annotation>
+                                <xs:documentation xml:lang="en-US">Additional info for this resultData in this result document.</xs:documentation>
+                            </xs:annotation>
+                        </xs:attribute>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+    <xs:complexType name="WarningType">
+        <xs:annotation>
+            <xs:documentation xml:lang="en">Engine Error struct.</xs:documentation>
+        </xs:annotation>
+        <xs:attribute name="nodeId" type="xs:string" use="required">
+            <xs:annotation>
+                <xs:documentation xml:lang="en-US">ID to find redefinition node (identifier)</xs:documentation>
+            </xs:annotation>
+        </xs:attribute>
+        <xs:attribute name="oldType" use="required">
+            <xs:annotation>
+                <xs:documentation xml:lang="en-US">type of previous definition</xs:documentation>
+            </xs:annotation>
+            <xs:simpleType>
+                <xs:restriction base="xs:string">
+                    <xs:enumeration value="Value"/>
+                    <xs:enumeration value="Matrix"/>
+                    <xs:enumeration value="Function"/>
+                </xs:restriction>
+            </xs:simpleType>
+        </xs:attribute>
+        <xs:attribute name="oldLocation" type="xs:string" use="optional">
+            <xs:annotation>
+                <xs:documentation xml:lang="en-US">ID to find redefinition node (identifier)</xs:documentation>
+            </xs:annotation>
+        </xs:attribute>
+    </xs:complexType>
+    <xs:complexType name="engineErrorType">
+        <xs:annotation>
+            <xs:documentation xml:lang="en">Engine Error struct.</xs:documentation>
+        </xs:annotation>
+        <xs:sequence>
+            <xs:element name="errorCode" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation xml:lang="en-US">A short unique string code which identifies the type of error. This code is used to look up a user friendly (localized) description of the error.</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+            <xs:element name="errorArgument" type="xs:string" maxOccurs="unbounded"/>	
+            <xs:element name="resource-string" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation xml:lang="en-US">The message (localized) that was displayed to the user for this error.</xs:documentation>
+                </xs:annotation>
+            </xs:element>
+        </xs:sequence>
+        <xs:attribute name="error-id" type="xs:int" use="required">
+            <xs:annotation>
+                <xs:documentation xml:lang="en-US">Unique ID for this error in this result document</xs:documentation>
+            </xs:annotation>
+        </xs:attribute>
+        <xs:attribute name="error-node-tag">
+            <xs:annotation>
+                <xs:documentation xml:lang="en-US">Tag attached to the RL node associated with this error.</xs:documentation>
+            </xs:annotation>
+            <xs:simpleType>
+                <xs:restriction base="xs:hexBinary">
+                    <xs:length value="2"/>
+                </xs:restriction>
+            </xs:simpleType>
+        </xs:attribute>
+        <xs:attribute name="error-tag-arg" type="xs:int">
+            <xs:annotation>
+                <xs:documentation xml:lang="en-US">Argument associated with the node-tag which may further specify where the error occurred. When the node-tag identifies a function application: If -1 error belongs on the whole function call; if 0 error belongs on the function name;, else error belongs on the nth argument of the function.</xs:documentation>
+            </xs:annotation>
+        </xs:attribute>
+        <xs:attribute name="previous-error-id" type="xs:int">
+            <xs:annotation>
+                <xs:documentation xml:lang="en-US">If the cause of this error can be traced to another error, this is the error-id of that other error.</xs:documentation>
+            </xs:annotation>
+        </xs:attribute>
+    <xs:attribute name="error-node-handle" type="xs:int"></xs:attribute>
+    </xs:complexType>
+</xs:schema>

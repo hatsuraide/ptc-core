@@ -1,0 +1,586 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- edited with XMLSpy v2008 (http://www.altova.com) by Michael Lippert (PARAMETRIC TECHNOLOGY) -->
+<!--Revision History-->
+<!--Date        Iteration Username     Description
+    06-May-2009 CF2I2     MSheykman    Upgraded schema numbers to 50.
+    03-Feb-2010  I03      IGAL         Added plot-background-type (version="1.0.1")
+    13-Jan-2010  I02      SGuzev       Added textRendering (version = "1.0.2").
+    03-Jun-2010  I09      kwang        Added grid-size and margin-type (version = "1.0.3")
+    08-Jul-2010  I10      ElSh         Updated (version = "1.0.5")
+    08-Feb-2011  I2-03    dkhitren     - (ver=1.2.0) bump schema version after relaese of Prime1
+    26-Mar-2012  I3-02    MSheykman    - (ver=1.3.0) bump schema version for Prime 3.0
+    06-Jun-2012           mjl          - (ver=1.3.1) Add elements to support math formatting (B-93315)
+    05-Nov-2012  I3-10    dkhitren     - Downport: (ver=1.3.2)
+    26-Mar-2012  I3-02    MSheykman    - (ver=1.3.0) bump schema version for Prime 3.0
+    06-Aug-2014  I4-10    dkhitren     - (ver=1.3.3)  add  "show-input-output-tag" B-137653
+    11-Oct-2016  I4-30    Kety/IGAL    (ver=1.4.1) TK-410338: Added ole-object-preserve-aspect-ratio
+    09-Oct-2018  I6-01    Kety         (ver=1.6.1) MCAD-36: Added spell-check-enabled
+    25-Nov-2018  I6-03    Kety         (ver=1.6.2) MCAD-29: Added page-margin; Added Custom to margin-type; MCAD-62: Added Legacy to margin-type
+    02-May-2019  I6-08    onaimark     (ver=1.6.3) MCAD-191. Set Proofing Language: Added ProofingLanguage attribute to textRendering element
+    20-Nov-2019  I7-01    dkhitren     (ver=1.7.1) MCAD-346: Add and Expose for UI GridUse(HF)MajorGridLines config
+    16-Aug-2022  I9-07    adcohen      STORY 14016420  - text styles - base project
+    29-Aug-2022  I9-07    adcohen      STORY-13599989: Apply Text style Command
+    07-Sep-2022  I9-07    adcohen      STORY-13798301: text styles conversion
+    13-Sep-2022  I9-07    adcohen      STORY-13798301: text styles conversion - fix null issues
+    09-Oct-2022  I9-08    adcohen      STORY-13599985: style dialog
+    27-Nov-2022  I9-10    adcohen      SPR-14189976: correct saving styles
+    13-Jan-2025  I11-10   osharabi     (ver=1.11.0) STORY-15822283: Added is-show-solve-block-labels attribute.
+    20-Mar-2025  I11-13   ogeva        (ver=1.12.0) SPRTASK-15991887: Solve Block labels - IsShowSolveBlockLabels renamed to IsSolveBlockLabelVisible.
+    20-Mar-2025  I11-13   adcohen      (ver=1.14.0) story-16674313: page back color.
+-->
+<xs:schema xmlns="http://schemas.ptc.com/mathcad/settings/presentation10"
+           xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:ws="http://schemas.mathsoft.com/worksheet50"
+           xmlns:st="http://schemas.mathsoft.com/SimpleTypes"
+           targetNamespace="http://schemas.ptc.com/mathcad/settings/presentation10"
+           elementFormDefault="qualified"
+           attributeFormDefault="unqualified"
+           version="1.14.0">
+  <xs:annotation>
+    <xs:documentation xml:lang="en">
+      Schema for settings document part
+    </xs:documentation>
+  </xs:annotation>
+  <xs:import namespace="http://schemas.mathsoft.com/worksheet50" schemaLocation="worksheet50.xsd"/>
+  <xs:import namespace="http://schemas.mathsoft.com/SimpleTypes" schemaLocation="SimpleTypes.xsd"/>
+  <xs:element name="presentation">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Settings affecting the visible presentation of the worksheet.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="pageModel" minOccurs="0">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">The page layout properties for printed worksheets.</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="show-page-frame" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">An attribute of the pageModel element. Indicates whether or not to display a border around the body of the printed page.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="page-background-color" type="ws:colorType" use="optional" default="#FFF6FAF6">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">An attribute of the pageModel element. page back color, default is "Paper".</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="show-header-frame" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Indicates whether or not to display a border around the header section of the printed page.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="show-footer-frame" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Indicates whether or not to display a border around the footer section of the printed page.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="header-footer-start-page" type="xs:positiveInteger" use="optional" default="1">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Identifies the seed page number for the first page of the printed document. E.g. the number that appears on the first page, the default is 1.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="page-width" type="xs:float" use="optional" default="0">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Width of page, including margins, in points.  Mathcad outputs this attribute for informational purposes only.  Use the page-code attribute to change to a different paper size.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="page-height" type="xs:float" use="optional" default="0">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Height of page (including margins), in points. Mathcad outputs this attribute for informational purposes only.  Use the page-code attribute to change to a different paper size.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="paper-code" use="optional" default="Letter">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Paper size code.</xs:documentation>
+              </xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="A1"/>
+                  <xs:enumeration value="A2"/>
+                  <xs:enumeration value="A3"/>
+                  <xs:enumeration value="A4"/>
+                  <xs:enumeration value="A5"/>
+                  <xs:enumeration value="Letter"/>
+                  <xs:enumeration value="Legal"/>
+                  <xs:enumeration value="Ledger"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="grid-size" use="optional" default="Standard">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The grid size of the page layout.</xs:documentation>
+              </xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="Standard"/>
+                  <xs:enumeration value="Fine"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="orientation" use="optional" default="Portrait">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The orientation of the page layout.</xs:documentation>
+              </xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="Landscape"/>
+                  <xs:enumeration value="Portrait"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="page-margin" type="xs:string" use="optional">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The page margin</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="margin-type" use="optional" default="Standard">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The margin type of the page layout.</xs:documentation>
+              </xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="Narrow"/>
+                  <xs:enumeration value="Standard"/>
+                  <xs:enumeration value="Wide"/>
+                  <xs:enumeration value="Legacy"/>
+                  <xs:enumeration value="Custom"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="show-grid" type="xs:boolean" use="optional" default="true">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The show grid attribute of the page layout.</xs:documentation>
+             </xs:annotation>
+			</xs:attribute>
+            <xs:attribute name="show-hf-grid" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The show HF grid attribute of the page layout.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="useMajorGridLines" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The use major gridlines attribute of the page layout.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="useHFMajorGridLines" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The use HF major gridlines attribute of the page layout.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="print-single-page-width" type="xs:boolean" use="optional" default="false">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Indicates if only pages in the left-most page column should be printed (true). When false, all content-containing pages are printed which allows a multi-column, poster-style document.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="plot-background-type" type="st:BackgroundType" use="optional" default="paper">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Plot background color type</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="show-input-output-tag" type="xs:boolean" use="optional" default="true">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Indicates whether to show Input\Output tags on IO regions or not.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="ole-object-preserve-aspect-ratio" type="xs:boolean" use="optional" default="true">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Indicates whether to preserve aspect ratio for newly created ole objects.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="spell-check-enabled" type="xs:boolean" use="optional" default="true">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">Indicates whether spell check is enabled or disabled for relevant regions in the worksheet.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+	        <xs:attribute name="is-solve-block-label-visible" type="xs:boolean" use="optional" default="true">
+		      <xs:annotation>
+			    <xs:documentation xml:lang="en">The show solve block labels attribute of the worksheet.</xs:documentation>
+		      </xs:annotation>
+	        </xs:attribute>
+             <xs:attribute name="starting-page-number" type="xs:nonNegativeInteger" use="optional" default="1">
+                 <xs:annotation>
+                     <xs:documentation xml:lang="en">The starting page number of the worksheet.</xs:documentation>
+                 </xs:annotation>
+             </xs:attribute>
+			 <xs:attribute name="total-pages-offset" type="xs:nonNegativeInteger" use="optional" default="0">
+                 <xs:annotation>
+                     <xs:documentation xml:lang="en">The offset between the total page number and the page count of the worksheet.</xs:documentation>
+                 </xs:annotation>
+             </xs:attribute>
+	         <xs:attribute name="is-first-page-header-footer-different" type="xs:boolean" use="optional" default="false">
+		         <xs:annotation>
+			         <xs:documentation xml:lang="en">Indicates whether the first page of the worksheet should use a distinct header and footer separate from the other pages.</xs:documentation>
+		         </xs:annotation>
+	         </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="mathRendering" minOccurs="0">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">The preferences for how math is displayed.</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="operators" minOccurs="0">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en">Controls the appearance of mathematical operators. These values can be specified by the user in the worksheet options menu.</xs:documentation>
+                </xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="multiplication" use="optional" default="narrow-dot">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">The permitted values that may be used to represent the multiplication operator.</xs:documentation>
+                    </xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="auto-select"/>
+                        <xs:enumeration value="dot"/>
+                        <xs:enumeration value="narrow-dot"/>
+                        <xs:enumeration value="large-dot"/>
+                        <xs:enumeration value="x"/>
+                        <xs:enumeration value="thin-space"/>
+                        <xs:enumeration value="no-space"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="derivative" use="optional" default="derivative">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">The permitted values that may be used to represent the derivative operator.</xs:documentation>
+                    </xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="derivative"/>
+                        <xs:enumeration value="partial"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="literal-subscript" use="optional" default="large">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">The display values that are permitted for the literal subscript characters. Literal subscripts represent the name of the variable with which they are associated. They have no purpose other than identification. A literal subscript is part of a variable name that will distinguish one variable from another, i.e. x with a literal subscript of 1 is a completely different variable from x with a subscript of "foo."</xs:documentation>
+                    </xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="large"/>
+                        <xs:enumeration value="small"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="definition" use="optional" default="colon-equal">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">The permitted values that can be used to represent  the symbol that is used to specify the definition of a variable. For example, in "x = 4" the equal sign (=) is the definition symbol that defines x as having a value of 4.</xs:documentation>
+                    </xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="colon-equal"/>
+                        <xs:enumeration value="equal"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="global-definition" use="optional" default="triple-equal">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">The permitted values that can be used to represent the symbol that is used to specify the definition of a global variable.</xs:documentation>
+                    </xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="equal"/>
+                        <xs:enumeration value="triple-equal"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="local-definition" use="optional" default="left-arrow">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">The permitted values that can be used to represent the symbol that is used to specify the definition of a local variable. For example, in "x=2" the equals sign (=) is the local-definition symbol that assigns the value of 2 to the variable x. Variables and functions defined with the local-definition operator are only defined locally within the current definition.</xs:documentation>
+                    </xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="left-arrow"/>
+                        <xs:enumeration value="equal"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="equality" use="optional" default="bold-equal">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">The permitted values used to identify the symbol that specifies equity in an equation. I.e. the "equals equals" symbol that is used to evaluate whether the values on both sides of the equals operator are the same value.</xs:documentation>
+                    </xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="bold-equal"/>
+                        <xs:enumeration value="equal"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="symbolic-evaluation" use="optional" default="right-arrow">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en"/>
+                    </xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="right-arrow"/>
+                        <xs:enumeration value="equals"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="mathStyles" minOccurs="0">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en">Container for mathStyle definitions.</xs:documentation>
+                </xs:annotation>
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="mathStyle" minOccurs="0" maxOccurs="10">
+                      <xs:annotation>
+                        <xs:documentation xml:lang="en">A collection of attributes that define an individual math style. mathStyles are used to format all or part of a the characters in a math region. This formatting allows certain types of math characters to visually identifiable e.g. constants are denoted with a bold style and variables are denoted with italics. Please note, to Mathcad, mathStyles represent categories that happen to have visual properties - to the application, the math character "x" with one mathStyle applied is different variable than the math character "x" with a different mathStyle applied.</xs:documentation>
+                      </xs:annotation>
+                      <xs:complexType>
+                        <xs:attribute name="name" type="xs:string" use="required">
+                          <xs:annotation>
+                            <xs:documentation xml:lang="en">The name of the mathStyle as displayed in the UI. Math styles are referenced in the XMCD files by a predefined number.</xs:documentation>
+                          </xs:annotation>
+                        </xs:attribute>
+                        <xs:attributeGroup ref="inlineAttrAttrs"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="symbolics" minOccurs="0">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en">Symbolics rendering options that specify the rules for manipulating the symbolic structure of a calculation. This element and its attributes reflect the choices in the  Symbolics > Evaluation Style Mathcad menu which controls where symbolic results are placed (below, to the right, or in place of) after menu operations.</xs:documentation>
+                </xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="derivation-steps-style" use="optional" default="vertical-insert">
+                    <xs:annotation>
+                      <xs:documentation xml:lang="en">A choice of formats for the way evaluation steps are displayed.</xs:documentation>
+                    </xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="vertical-insert"/>
+                        <xs:enumeration value="vertical"/>
+                        <xs:enumeration value="horizontal"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="show-comments" type="xs:boolean" use="optional" default="false"/>
+                  <xs:attribute name="evaluate-in-place" type="xs:boolean" use="optional" default="false"/>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="formatting" type="ws:mathFormattingType" minOccurs="0">
+                <xs:annotation>
+                  <xs:documentation xml:lang="en-US">Formatting to apply to all math in the document unless overridden by a label or particular region.</xs:documentation>
+                </xs:annotation>
+              </xs:element>
+              <xs:element ref="ws:results">
+                <xs:annotation>
+                  <xs:documentation source="design" xml:lang="en-US">This reference to the results element in the worksheet schema should be replaced by a local element using a type of resultFormatType from the worksheet schema. However this change will cause older instance docs to not validate so it requires a conversion scheme to be implemented.</xs:documentation>
+                </xs:annotation>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="textRendering" minOccurs="0">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">Text rendering preferences</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="textStyles">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="textStyle" minOccurs="1" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attributeGroup ref="inlineAttrAttrs"/>
+                        <xs:attribute name="name" type="xs:string" use="required"/>
+                        <xs:attribute name="background" type="xs:string" use="optional"/>
+                        <xs:attribute name="foreground" type="xs:string" use="optional"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="ProofingLanguage" type="xs:language" use="optional" default="en-US">
+              <xs:annotation>
+                  <xs:documentation xml:lang="en">The proofing Language of the worksheet.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="language" minOccurs="0">
+          <xs:complexType>
+            <xs:attribute name="math" type="xs:language" use="optional" default="en">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The language used for translating units and function names</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="UI" type="xs:language" use="optional" default="en">
+              <xs:annotation>
+                <xs:documentation xml:lang="en">The language of the Mathcad application UI (e.g. menus, dialogs, etc.).</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:key name="textStyleNameKey">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Verifies that the "name" attribute value of the textStyle element is unique within the document.</xs:documentation>
+      </xs:annotation>
+      <xs:selector xpath="presentation/textRendering/textStyles/textStyle"/>
+      <xs:field xpath="@name"/>
+    </xs:key>
+  </xs:element>
+  <xs:attributeGroup name="inlineAttrAttrs">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">The set of attributes that can be applied to inline text.</xs:documentation>
+      <xs:documentation source="design-decision" xml:lang="en">The inlineAttrAttrs group varies from the inlineTextClass element in that the attribute group is a collection of attributes applied to a single element and the inlineTextClass is a complexType that contains formatting elements (not attributes). The semantic values of the child elements and attributes for these two components is largely the same.</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="font-family" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The name of the font family to which the affected text belongs. When "inherit" appears as the value, the font family from the inherited style, structure or property is used.</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:union memberTypes="xs:string">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="inherit"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:union>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="font-size" type="xs:float" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The size of the font.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="font-weight" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The weight of the text.</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Normal"/>
+          <xs:enumeration value="Bold"/>
+          <xs:enumeration value="DemiBold"/>
+          <xs:enumeration value="ExtraBlack"/>
+          <xs:enumeration value="ExtraBold"/>
+          <xs:enumeration value="ExtraLight"/>
+          <xs:enumeration value="Heavy"/>
+          <xs:enumeration value="Light"/>
+          <xs:enumeration value="Medium"/>
+          <xs:enumeration value="Regular"/>
+          <xs:enumeration value="SemiBold"/>
+          <xs:enumeration value="Thin"/>
+          <xs:enumeration value="UltraBlack"/>
+          <xs:enumeration value="UltraBold"/>
+          <xs:enumeration value="UltraLight"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="font-style" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The style of the text.</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Normal"/>
+          <xs:enumeration value="Italic"/>
+          <xs:enumeration value="Oblique"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="color" type="ws:colorType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The color of the text.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="font-stretch" use="optional" default="Normal">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The font stretch of the text.</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Normal"/>
+          <xs:enumeration value="Condensed"/>
+          <xs:enumeration value="Expanded"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="variants" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Renders variant typographic glyph forms.</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Inferior"/>
+          <xs:enumeration value="Normal"/>
+          <xs:enumeration value="Ordinal"/>
+          <xs:enumeration value="Ruby"/>
+          <xs:enumeration value="Subscript"/>
+          <xs:enumeration value="Superscript"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="underline" type="textBooleanType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates if the affected text should be underlined.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="overline" type="textBooleanType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates if the affected text should be overlined.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="strikethrough" type="textBooleanType" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates if the affected text should be strikethrough.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+	  <xs:attribute name="margin" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">The text margin</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="based-on-key" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">based on</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="style-key" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">style key</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="marker-style" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">marker style</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="text-indent" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">text indent</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="text-align" type="xs:string" use="optional">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">text alignment</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="baseline" type="textBooleanType" use="optional" default="false">
+      <xs:annotation>
+        <xs:documentation xml:lang="en">Indicates if the affected text should be baselined.</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:attributeGroup>
+  <xs:simpleType name="textBooleanType">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">A base type that permits a boolean value or the text value "inherit".</xs:documentation>
+    </xs:annotation>
+    <xs:union memberTypes="xs:boolean">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="inherit"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+</xs:schema>

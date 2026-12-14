@@ -1,0 +1,67 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--Revision History-->
+<!--Date				Iteration	Username    Description
+		25-May-2009 CF2-I3 		MSheykman   Created
+    26-Jul-2010 I11       IGAL        Set version to 1.0.0
+    13-Sep-2010 I13       ishulzinger Fixed namespace 
+    08-Feb-2011 I2-03	  dkhitren	  - (ver=1.2.0) bump schema version after relaese of Prime1
+    05-Nov-2012	I3-10	  dkhitren	  Downport: (ver=1.3.1)  26-Mar-2012 I3-02	  MSheykman	  - (ver=1.3.0) bump schema version for Prime 3.0
+-->
+<xs:schema id="integration10"
+    targetNamespace="http://schemas.ptc.com/integration10"
+    elementFormDefault="qualified"
+    xmlns="http://schemas.ptc.com/integration10"
+    xmlns:mstns="http://schemas.ptc.com/integration10"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    version="1.3.1"
+>
+  <xs:element name="regions">
+    <xs:annotation>
+      <xs:documentation xml:lang="en">Collection of regions.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="region" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation>
+            <xs:documentation xml:lang="en">Worksheet Region</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="inputAliases" minOccurs="0">
+                <xs:annotation>
+                  <xs:documentation>list of input aliases</xs:documentation>
+                </xs:annotation>
+                <xs:complexType>
+                  <xs:sequence minOccurs="1" maxOccurs="unbounded">
+                    <xs:element name="alias" type="xs:string"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="outputAliases" minOccurs="0">
+                <xs:annotation>
+                  <xs:documentation>list of input aliases</xs:documentation>
+                </xs:annotation>
+                <xs:complexType>
+                  <xs:sequence minOccurs="1" maxOccurs="unbounded">
+                    <xs:element name="alias" type="xs:string"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="region-id" type="xs:nonNegativeInteger" use="required"/>
+            <xs:attribute name="ioTagType" >
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="Input"/>
+                  <xs:enumeration value="Output"/>
+                  <xs:enumeration value="InputOutput"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

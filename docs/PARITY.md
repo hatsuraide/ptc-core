@@ -27,14 +27,16 @@ member signature (fields, methods with fully decoded parameter and return
 types, properties, events) and diffs the two assemblies:
 
 ```
-9127 expected members, 9146 rebuilt, 0 missing, 19 added
+9127 expected members, 9275 rebuilt, 0 missing, 148 added
 ```
 
 Every type, field, method (with decoded parameter and return types), property
-and event the shipped assembly exposes is present in the rebuild. The 19 added
-members belong to the internal helpers added on top of the stock rebuild:
-`Ptc.Core.CoreIni` (the `Ptc.Core.ini` reader), `Ptc.Core.CoreLogger` and
-`Ptc.Core.DiscordPresence` (Rich Presence over the Discord IPC socket).
+and event the shipped assembly exposes is present in the rebuild. The added
+members belong to the internal helpers layered on top of the stock rebuild:
+`Ptc.Core.CoreIni` (the `Ptc.Core.ini` reader), `Ptc.Core.CoreLogger`,
+`Ptc.Core.DiscordPresence` (Rich Presence over the Discord IPC socket),
+`Ptc.Wine.*` (PDF export patch, titlebar patch, native interop) and
+`Ptc.Mcp.*` (the embedded HTTP MCP endpoint).
 `XamlGeneratedNamespace.GeneratedInternalTypeHelper`, which the WPF markup
 compiler emits as needed, is filtered out by the tool as a compiler artefact.
 

@@ -14,6 +14,9 @@ image, `state = file | off | <text>`.
 
 ---
 
+Status: phases 0-4 done and verified under Wine; phase 5 complete except the
+manual Save-as-PDF confirmation and retiring the standalone MCP repo.
+
 ## Phase 0 — small items
 
 ### 0.1 Drop the `license.ini` fallback

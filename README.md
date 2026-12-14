@@ -340,6 +340,30 @@ One line per event from all subsystems — ini source, licence type/dates,
 Discord connect, handshake and the activity reply, Wine patch / PDF job
 events and the embedded MCP server (`[mcp]`). Off when unset.
 
+### Packaging — what a fresh install needs
+
+Two files, dropped next to `MathcadPrime.exe`:
+
+```
+Ptc.Core.dll          license patch, Discord presence, PDF export, titlebar, MCP endpoint
+Ptc.Core.ini          the switches (see sections above)
+```
+
+Nothing else in the Mathcad tree was touched. The external patches this build
+replaced are gone from the live paths and parked under
+`$MATHCAD_HOME/backup/`:
+
+| removed | backup |
+| --- | --- |
+| `XpsPrint.dll` (PDF shim) | `backup/XpsPrint.dll.shim` |
+| `src/xpsprint/` (shim source) | `backup/xpsprint-src/` |
+| `bin/xps2pdf`, `bin/xps2pdf.py` | `backup/` |
+| `bin/_window_fix` | `backup/_window_fix` |
+| KWin rule `mathcad-prime-12-wine-frame` | `kwinrulesrc` backup |
+
+`bin/mathcad` lost the `xpsprint=n,b` override, the `MATHCAD_XPS2PDF` export
+and the `_window_fix` sourcing; it only sets up the Wine environment now.
+
 ### Stock baseline
 
 Tag `stock-12.0.0.1` is the unmodified rebuild; `git diff stock-12.0.0.1` shows

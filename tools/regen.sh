@@ -35,7 +35,7 @@ python3 "$ROOT/tools/postprocess.py" "$STAGE"
 echo "replacing generated tree in $ROOT"
 find "$ROOT" -mindepth 1 -maxdepth 1 \
     ! -name tools ! -name docs ! -name .git \
-    ! -name README.md ! -name .gitignore \
+    ! -name README.md ! -name .gitignore ! -name Ptc.Core.pubkey.snk \
     -exec rm -rf {} +
 cp -a "$STAGE"/. "$ROOT"/
 

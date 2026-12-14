@@ -71,11 +71,27 @@ the generated `InitializeComponent` loads are derived from the same path, so
 they stay consistent with each other; nothing else in the install references
 those names (checked across all DLLs and EXEs in the Mathcad directory).
 
+## Runtime check (Wine, Mathcad Prime 12.0.0.1)
+
+Installed into `$MATHCAD_HOME/wineprefix/.../Mathcad Prime 12.0.0.1/`
+(original kept at `$MATHCAD_HOME/backup/Ptc.Core.dll.orig-12.0.0.1`,
+md5 `2f11caf7d7cb614d028c66dc0f7df753`), launched through `bin/mathcad`:
+
+| license.ini | window title | state |
+| --- | --- | --- |
+| `type = Commercial` | `PTC Mathcad Prime 12.0.0.1 - Untitled` | full mode, no dialogs, ribbon complete |
+| `type = Education` | `PTC Mathcad Prime 12.0.0.1 - [ACADEMIC] - Untitled` | full mode, academic marker |
+| `type = NoLicense` | `PTC Mathcad Express Prime 12.0.0.1 - Untitled` | Express mode: ribbon locked, "Created with PTC Mathcad Express" watermark, Upgrade / Activate buttons |
+
+Three launches, ~50 s each to the main window, no crash, no license wizard, no
+stderr output. The rebuild loads and the file is genuinely read: changing only
+`license.ini` between runs changes the edition the app reports.
+
 ## Not verified
 
-* **Runtime behaviour.** No Windows host was available here, so the rebuilt DLL
-  has not been loaded by `MathcadPrime.exe`. The static checks above prove the
-  surface matches; they do not prove every method body does.
+* **Every method body.** The static checks prove the surface matches and the
+  runtime check proves it loads and licences correctly; neither exercises every
+  code path in all 583 types.
 * **Dropped PDB names.** Locals and parameters are named from metadata where
   present, otherwise synthesised. Stack traces and call stacks will read
   differently from the shipped DLL's.

@@ -67,26 +67,40 @@ internal static class DiscordPresence
 
 	private static void Loop()
 	{
+		// Reconnect quickly when Discord comes back, and keep the log to one
+		// line per state change instead of one per failed probe.
+		bool everConnected = false;
+		bool offlineLogged = false;
+		int retrySeconds = 3;
+
 		while (true)
 		{
+			if (!CoreIni.GetBool("discord", "enabled", fallback: true))
+			{
+				Thread.Sleep(10000);
+				continue;
+			}
+
+			Stream stream = Connect(out string where, out string lastError);
+			if (stream == null)
+			{
+				if (!offlineLogged)
+				{
+					CoreLogger.Write("discord", "no IPC socket, waiting for Discord (" + lastError + ")");
+					offlineLogged = true;
+				}
+				Thread.Sleep(retrySeconds * 1000);
+				retrySeconds = Math.Min(retrySeconds + 2, 15);
+				continue;
+			}
+
+			retrySeconds = 3;
 			try
 			{
-				if (!CoreIni.GetBool("discord", "enabled", fallback: true))
-				{
-					Thread.Sleep(10000);
-					continue;
-				}
-
-				Stream stream = Connect(out string where);
-				if (stream == null)
-				{
-					Thread.Sleep(15000);
-					continue;
-				}
-
 				using (stream)
 				{
-					CoreLogger.Write("discord", "connected to " + where);
+					CoreLogger.Write("discord", everConnected ? "reconnected to " + where : "connected to " + where);
+					offlineLogged = false;
 
 					Send(stream, 0, "{\"v\":1,\"client_id\":\"" + ApplicationId() + "\"}");
 					Frame ready = ReadFrame(stream, ReplyTimeoutMs);
@@ -95,6 +109,7 @@ internal static class DiscordPresence
 					{
 						throw new IOException("unexpected handshake reply (opcode " + ready.Opcode + ")");
 					}
+					everConnected = true;
 
 					while (true)
 					{
@@ -112,7 +127,7 @@ internal static class DiscordPresence
 			catch (Exception ex)
 			{
 				CoreLogger.Write("discord", "connection ended: " + ex.GetType().Name + ": " + ex.Message);
-				Thread.Sleep(15000);
+				Thread.Sleep(retrySeconds * 1000);
 			}
 		}
 	}
@@ -260,10 +275,10 @@ internal static class DiscordPresence
 
 	// ------------------------------------------------------------------ IPC
 
-	private static Stream Connect(out string where)
+	private static Stream Connect(out string where, out string lastError)
 	{
 		where = null;
-		string lastError = null;
+		lastError = null;
 		string first = null;
 		foreach (string candidate in Candidates())
 		{
@@ -292,7 +307,10 @@ internal static class DiscordPresence
 				lastError = ex.GetType().Name + ": " + ex.Message;
 			}
 		}
-		CoreLogger.Write("discord", "no IPC socket (first candidate " + first + "), last error: " + lastError);
+		if (lastError == null)
+		{
+			lastError = "no candidates (first " + first + ")";
+		}
 		return null;
 	}
 

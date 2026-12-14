@@ -135,7 +135,11 @@ Missing file, missing `type=`, or an unknown value falls back to `Commercial`.
 
 `Ptc.Core/DiscordPresence.cs` (new, internal) starts from a
 `[ModuleInitializer]` as soon as the assembly loads, on a background thread,
-and reconnects by itself. It speaks the Discord IPC protocol directly — no
+and reconnects by itself: when the socket dies it drops the connection, probes
+again after 3 s (backing off 3 -> 5 -> 7 ... -> 15 s while nothing is
+listening) and re-sends the activity as soon as Discord is back. The log carries
+one line per state change — `connection ended`, `no IPC socket, waiting for
+Discord`, `reconnected` — not one per probe. It speaks the Discord IPC protocol directly — no
 library, no Discord SDK: 8-byte little-endian frame header (opcode, length),
 `HANDSHAKE` (`{"v":1,"client_id":...}`), then `SET_ACTIVITY` every 20 s with
 the process start timestamp.

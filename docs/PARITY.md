@@ -27,19 +27,16 @@ member signature (fields, methods with fully decoded parameter and return
 types, properties, events) and diffs the two assemblies:
 
 ```
-9127 expected members, 9134 rebuilt, 0 missing, 7 added
+9127 expected members, 9127 rebuilt, 0 missing, 0 added
 ```
 
-The 7 added members belong to `XamlGeneratedNamespace.GeneratedInternalTypeHelper`
-— a type the WPF markup compiler emits whenever an assembly contains XAML. The
-shipped assembly has none because PTC's build pipeline strips it. It is inert.
-
-Everything the shipped assembly exposes publicly or to derived classes exists in
-the rebuild with an identical decoded signature.
+Identical surfaces in both `Debug` and `Release`: every type, field, method
+(with decoded parameter and return types), property and event the shipped
+assembly exposes is present in the rebuild, and the rebuild adds nothing.
 
 ## Type list
 
-583 types vs 587 in the rebuild, all differences being compiler-generated
+583 declared types in each, differing only in the names of compiler-generated
 closures (`<>c__DisplayClass*`, `<>d__*`) that the decompiler renumbers. No
 declared type is missing.
 

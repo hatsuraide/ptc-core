@@ -30,6 +30,12 @@ internal static class McpServer
 
 	private const int RequestTimeoutMs = 15000;
 
+	private const int RequestDeadlineMs = 8000;
+
+	private const int MaxConcurrentConnections = 16;
+
+	private const int MaxToolWorkers = 4;
+
 	private const int BindRetryMs = 30000;
 
 	private const int ShellPollMs = 1000;
@@ -37,6 +43,10 @@ internal static class McpServer
 	private static int _started;
 
 	private static int _port;
+
+	private static int _activeConnections;
+
+	private static int _activeWorkers;
 
 	private static Thread _thread;
 
@@ -77,28 +87,32 @@ internal static class McpServer
 
 	private static void Run()
 	{
-		try
+		while (true)
 		{
-			while (true)
+			try
 			{
-				try
+				while (true)
 				{
-					if (McpHost.IsShellReady())
+					try
 					{
-						break;
+						if (McpHost.IsShellReady())
+						{
+							break;
+						}
 					}
+					catch (Exception)
+					{
+					}
+					Thread.Sleep(ShellPollMs);
 				}
-				catch (Exception)
-				{
-				}
-				Thread.Sleep(ShellPollMs);
+				CoreLogger.Write("mcp", "shell ready");
+				BindAndServe();
 			}
-			CoreLogger.Write("mcp", "shell ready");
-			BindAndServe();
-		}
-		catch (Exception ex)
-		{
-			CoreLogger.Write("mcp", "worker failed: " + ex.GetType().Name + ": " + ex.Message);
+			catch (Exception ex)
+			{
+				CoreLogger.Write("mcp", "worker failed: " + ex.GetType().Name + ": " + ex.Message);
+			}
+			Thread.Sleep(5000);
 		}
 	}
 
@@ -113,6 +127,13 @@ internal static class McpServer
 			try
 			{
 				listener = new TcpListener(IPAddress.Loopback, _port);
+				try
+				{
+					listener.Server.ExclusiveAddressUse = true;
+				}
+				catch (Exception)
+				{
+				}
 				listener.Start(64);
 				bindFailureLogged = false;
 				CoreLogger.Write("mcp", "listening on 127.0.0.1:" + _port);
@@ -164,10 +185,13 @@ internal static class McpServer
 			}
 			catch (SocketException ex)
 			{
-				if (ex.SocketErrorCode == SocketError.Interrupted || ex.SocketErrorCode == SocketError.OperationAborted)
-				{
-					throw;
-				}
+				CoreLogger.Write("mcp", "accept error: " + ex.SocketErrorCode + ": " + ex.Message);
+				Thread.Sleep(100);
+				continue;
+			}
+			catch (Exception ex)
+			{
+				CoreLogger.Write("mcp", "accept error: " + ex.GetType().Name + ": " + ex.Message);
 				Thread.Sleep(100);
 				continue;
 			}
@@ -186,6 +210,19 @@ internal static class McpServer
 
 	private static void HandleClient(TcpClient client)
 	{
+		int active = Interlocked.Increment(ref _activeConnections);
+		if (active > MaxConcurrentConnections)
+		{
+			Interlocked.Decrement(ref _activeConnections);
+			try
+			{
+				client.Close();
+			}
+			catch (Exception)
+			{
+			}
+			return;
+		}
 		try
 		{
 			using (client)
@@ -194,8 +231,14 @@ internal static class McpServer
 				client.ReceiveTimeout = RequestTimeoutMs;
 				client.SendTimeout = RequestTimeoutMs;
 				using NetworkStream stream = client.GetStream();
-				if (!ReadRequestHead(stream, out string method, out string target, out Dictionary<string, string> headers))
+				long deadline = Environment.TickCount64 + RequestDeadlineMs;
+				if (!ReadRequestHead(stream, deadline, out string method, out string target, out Dictionary<string, string> headers))
 				{
+					return;
+				}
+				if (!IsAllowedHost(headers) || !IsAllowedOrigin(headers))
+				{
+					Reject(stream, headers, 403, "Forbidden", "request rejected: Host/Origin must be loopback on 127.0.0.1 or localhost\n");
 					return;
 				}
 				string path = target;
@@ -206,35 +249,44 @@ internal static class McpServer
 				}
 				if (!string.Equals(path, "/mcp", StringComparison.Ordinal))
 				{
-					WriteText(stream, 404, "Not Found", "not found\n");
+					Reject(stream, headers, 404, "Not Found", "not found\n");
 					return;
 				}
 				if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
 				{
-					WriteText(stream, 405, "Method Not Allowed", "GET /mcp is not supported; use POST /mcp\n");
+					Reject(stream, headers, 405, "Method Not Allowed", "GET /mcp is not supported; use POST /mcp\n");
 					return;
 				}
 				if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
 				{
-					WriteText(stream, 405, "Method Not Allowed", "method not allowed; use POST /mcp\n");
+					Reject(stream, headers, 405, "Method Not Allowed", "method not allowed; use POST /mcp\n");
+					return;
+				}
+				if (!IsJsonContentType(headers))
+				{
+					Reject(stream, headers, 415, "Unsupported Media Type", "Content-Type must be application/json\n");
 					return;
 				}
 				if (!headers.TryGetValue("content-length", out string lengthText) ||
 					!int.TryParse(lengthText, NumberStyles.None, CultureInfo.InvariantCulture, out int length) ||
 					length < 0)
 				{
-					WriteText(stream, 411, "Length Required", "Content-Length is required\n");
+					Reject(stream, headers, 411, "Length Required", "Content-Length is required\n");
 					return;
 				}
 				if (length > MaxBodyBytes)
 				{
-					WriteText(stream, 413, "Payload Too Large", "request body exceeds " + MaxBodyBytes + " bytes\n");
+					Reject(stream, headers, 413, "Payload Too Large", "request body exceeds " + MaxBodyBytes + " bytes\n");
 					return;
 				}
 				byte[] body = new byte[length];
 				int read = 0;
 				while (read < length)
 				{
+					if (Environment.TickCount64 > deadline)
+					{
+						return;
+					}
 					int n = stream.Read(body, read, length - read);
 					if (n <= 0)
 					{
@@ -243,6 +295,10 @@ internal static class McpServer
 					read += n;
 				}
 				string json = Encoding.UTF8.GetString(body);
+				if (json.Length > 0 && json[0] == '\uFEFF')
+				{
+					json = json.Substring(1);
+				}
 				ProcessJsonRpc(stream, json);
 			}
 		}
@@ -256,9 +312,108 @@ internal static class McpServer
 		{
 			CoreLogger.Write("mcp", "request failed: " + ex.GetType().Name + ": " + ex.Message);
 		}
+		finally
+		{
+			Interlocked.Decrement(ref _activeConnections);
+		}
 	}
 
-	private static bool ReadRequestHead(NetworkStream stream, out string method, out string target, out Dictionary<string, string> headers)
+	private static bool IsAllowedHost(Dictionary<string, string> headers)
+	{
+		if (!headers.TryGetValue("host", out string host) || string.IsNullOrEmpty(host))
+		{
+			return false;
+		}
+		return string.Equals(host, "127.0.0.1:" + _port, StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(host, "localhost:" + _port, StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static bool IsAllowedOrigin(Dictionary<string, string> headers)
+	{
+		if (!headers.TryGetValue("origin", out string origin))
+		{
+			return true;
+		}
+		if (string.IsNullOrEmpty(origin) || !Uri.TryCreate(origin, UriKind.Absolute, out Uri uri))
+		{
+			return false;
+		}
+		if (!string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase) &&
+			!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+		{
+			return false;
+		}
+		return uri.IsLoopback;
+	}
+
+	private static bool IsJsonContentType(Dictionary<string, string> headers)
+	{
+		if (!headers.TryGetValue("content-type", out string contentType) || string.IsNullOrEmpty(contentType))
+		{
+			return false;
+		}
+		int semi = contentType.IndexOf(';');
+		string media = (semi >= 0 ? contentType.Substring(0, semi) : contentType).Trim();
+		return string.Equals(media, "application/json", StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static void Reject(NetworkStream stream, Dictionary<string, string> headers, int status, string reason, string text)
+	{
+		DrainDeclaredBody(stream, headers);
+		WriteText(stream, status, reason, text);
+		ShutdownSendAndDrain(stream);
+	}
+
+	private static void DrainDeclaredBody(NetworkStream stream, Dictionary<string, string> headers)
+	{
+		try
+		{
+			if (!headers.TryGetValue("content-length", out string lengthText) ||
+				!int.TryParse(lengthText, NumberStyles.None, CultureInfo.InvariantCulture, out int length) ||
+				length <= 0)
+			{
+				return;
+			}
+			int remaining = Math.Min(length, 65536);
+			byte[] scratch = new byte[4096];
+			stream.ReadTimeout = 500;
+			while (remaining > 0)
+			{
+				int n = stream.Read(scratch, 0, Math.Min(scratch.Length, remaining));
+				if (n <= 0)
+				{
+					break;
+				}
+				remaining -= n;
+			}
+			stream.ReadTimeout = RequestTimeoutMs;
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private static void ShutdownSendAndDrain(NetworkStream stream)
+	{
+		try
+		{
+			stream.Socket.Shutdown(SocketShutdown.Send);
+			byte[] scratch = new byte[2048];
+			stream.ReadTimeout = 200;
+			for (int i = 0; i < 8; i++)
+			{
+				if (stream.Read(scratch, 0, scratch.Length) <= 0)
+				{
+					break;
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private static bool ReadRequestHead(NetworkStream stream, long deadline, out string method, out string target, out Dictionary<string, string> headers)
 	{
 		method = null;
 		target = null;
@@ -267,6 +422,10 @@ internal static class McpServer
 		bool complete = false;
 		while (buffer.Length < MaxHeaderBytes)
 		{
+			if (Environment.TickCount64 > deadline)
+			{
+				return false;
+			}
 			int b = stream.ReadByte();
 			if (b < 0)
 			{
@@ -346,19 +505,19 @@ internal static class McpServer
 		WriteResponse(stream, 200, "OK", "application/json", body);
 	}
 
-	private static void SendResult(NetworkStream stream, JsonNode id, JsonNode result)
+	private static JsonObject BuildResult(JsonNode id, JsonNode result)
 	{
-		WriteJson(stream, new JsonObject
+		return new JsonObject
 		{
 			["jsonrpc"] = "2.0",
 			["id"] = id?.DeepClone(),
 			["result"] = result
-		});
+		};
 	}
 
-	private static void SendError(NetworkStream stream, JsonNode id, int code, string message)
+	private static JsonObject BuildError(JsonNode id, int code, string message)
 	{
-		WriteJson(stream, new JsonObject
+		return new JsonObject
 		{
 			["jsonrpc"] = "2.0",
 			["id"] = id?.DeepClone(),
@@ -367,7 +526,12 @@ internal static class McpServer
 				["code"] = code,
 				["message"] = message
 			}
-		});
+		};
+	}
+
+	private static void SendError(NetworkStream stream, JsonNode id, int code, string message)
+	{
+		WriteJson(stream, BuildError(id, code, message));
 	}
 
 	// ------------------------------------------------------------------ JSON-RPC
@@ -379,15 +543,54 @@ internal static class McpServer
 		{
 			request = JsonNode.Parse(json);
 		}
-		catch (JsonException ex)
+		catch (Exception ex)
 		{
 			SendError(stream, null, -32700, "parse error: " + ex.Message);
 			return;
 		}
-		if (request is not JsonObject obj)
+		if (request is JsonArray batch)
 		{
-			SendError(stream, null, -32600, "invalid request");
+			if (batch.Count == 0)
+			{
+				SendError(stream, null, -32600, "invalid request: empty batch");
+				return;
+			}
+			JsonArray responses = new JsonArray();
+			foreach (JsonNode item in batch)
+			{
+				JsonNode response = ProcessMessage(item);
+				if (response != null)
+				{
+					responses.Add(response);
+				}
+			}
+			if (responses.Count == 0)
+			{
+				WriteResponse(stream, 202, "Accepted", null, Array.Empty<byte>());
+			}
+			else
+			{
+				WriteJson(stream, responses);
+			}
 			return;
+		}
+		JsonNode single = ProcessMessage(request);
+		if (single == null)
+		{
+			// Notifications (notifications/initialized, cancelled, ...) have no reply.
+			WriteResponse(stream, 202, "Accepted", null, Array.Empty<byte>());
+		}
+		else
+		{
+			WriteJson(stream, single);
+		}
+	}
+
+	private static JsonNode ProcessMessage(JsonNode node)
+	{
+		if (node is not JsonObject obj)
+		{
+			return BuildError(null, -32600, "invalid request");
 		}
 		string method = null;
 		if (obj["method"] is JsonValue methodValue)
@@ -396,19 +599,17 @@ internal static class McpServer
 		}
 		if (string.IsNullOrEmpty(method))
 		{
-			if (!obj.TryGetPropertyValue("id", out JsonNode idForInvalid) || idForInvalid == null)
+			if (obj.ContainsKey("result") || obj.ContainsKey("error"))
 			{
-				WriteResponse(stream, 202, "Accepted", null, Array.Empty<byte>());
-				return;
+				// A JSON-RPC response object from the client: acknowledge, no reply.
+				return null;
 			}
-			SendError(stream, idForInvalid, -32600, "invalid request: method is required");
-			return;
+			JsonNode invalidId = obj.TryGetPropertyValue("id", out JsonNode idForInvalid) ? idForInvalid : null;
+			return BuildError(invalidId, -32600, "invalid request: method is required");
 		}
 		if (!obj.TryGetPropertyValue("id", out JsonNode idNode) || idNode == null)
 		{
-			// Notifications (notifications/initialized, cancelled, ...) have no reply.
-			WriteResponse(stream, 202, "Accepted", null, Array.Empty<byte>());
-			return;
+			return null;
 		}
 
 		try
@@ -416,32 +617,25 @@ internal static class McpServer
 			switch (method)
 			{
 			case "initialize":
-				SendResult(stream, idNode, InitializeResult(obj["params"]));
-				break;
+				return BuildResult(idNode, InitializeResult(obj["params"]));
 			case "ping":
-				SendResult(stream, idNode, new JsonObject());
-				break;
+				return BuildResult(idNode, new JsonObject());
 			case "tools/list":
-				SendResult(stream, idNode, new JsonObject { ["tools"] = McpTools.ToolCatalog() });
-				break;
+				return BuildResult(idNode, new JsonObject { ["tools"] = McpTools.ToolCatalog() });
 			case "tools/call":
-				HandleToolCall(stream, idNode, obj["params"] as JsonObject);
-				break;
+				return HandleToolCall(idNode, obj["params"]);
 			case "resources/list":
-				SendResult(stream, idNode, new JsonObject { ["resources"] = new JsonArray() });
-				break;
+				return BuildResult(idNode, new JsonObject { ["resources"] = new JsonArray() });
 			case "prompts/list":
-				SendResult(stream, idNode, new JsonObject { ["prompts"] = new JsonArray() });
-				break;
+				return BuildResult(idNode, new JsonObject { ["prompts"] = new JsonArray() });
 			default:
-				SendError(stream, idNode, -32601, "method not found: " + method);
-				break;
+				return BuildError(idNode, -32601, "method not found: " + method);
 			}
 		}
 		catch (Exception ex)
 		{
 			CoreLogger.Write("mcp", "handler failed: " + ex.GetType().Name + ": " + ex.Message);
-			SendError(stream, idNode, -32603, ex.Message);
+			return BuildError(idNode, -32603, ex.Message);
 		}
 	}
 
@@ -452,7 +646,14 @@ internal static class McpServer
 		{
 			versionValue.TryGetValue(out requested);
 		}
-		string version = string.IsNullOrEmpty(requested) ? "2024-11-05" : requested;
+		string version = "2024-11-05";
+		if (!string.IsNullOrEmpty(requested))
+		{
+			if (requested == "2024-11-05" || requested == "2025-03-26" || requested == "2025-06-18")
+			{
+				version = requested;
+			}
+		}
 		return new JsonObject
 		{
 			["protocolVersion"] = version,
@@ -471,27 +672,49 @@ internal static class McpServer
 		};
 	}
 
-	private static void HandleToolCall(NetworkStream stream, JsonNode idNode, JsonObject param)
+	private static JsonNode HandleToolCall(JsonNode idNode, JsonNode paramNode)
 	{
+		if (paramNode is not JsonObject param)
+		{
+			return BuildError(idNode, -32602, "params must be an object");
+		}
 		string name = "";
-		if (param?["name"] is JsonValue nameValue)
+		if (param["name"] is JsonValue nameValue)
 		{
 			nameValue.TryGetValue(out name);
 		}
 		name ??= "";
-		JsonObject args = param?["arguments"] as JsonObject ?? new JsonObject();
+		if (name.Length == 0)
+		{
+			return BuildError(idNode, -32602, "tool name is required");
+		}
+		JsonNode argsNode = null;
+		param.TryGetPropertyValue("arguments", out argsNode);
+		if (argsNode != null && argsNode is not JsonObject)
+		{
+			return BuildError(idNode, -32602, "arguments must be an object");
+		}
+		if (!McpTools.IsKnownTool(name))
+		{
+			return BuildError(idNode, -32602, "unknown tool: " + name);
+		}
+		JsonObject args = argsNode as JsonObject ?? new JsonObject();
 		string text;
 		bool isError = false;
 		try
 		{
 			text = RunTool(name, args);
+			if (PayloadIsError(text))
+			{
+				isError = true;
+			}
 		}
 		catch (Exception ex)
 		{
 			text = ex is McpToolException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
 			isError = true;
 		}
-		SendResult(stream, idNode, new JsonObject
+		return BuildResult(idNode, new JsonObject
 		{
 			["content"] = new JsonArray(new JsonObject
 			{
@@ -502,8 +725,46 @@ internal static class McpServer
 		});
 	}
 
+	private static bool PayloadIsError(string text)
+	{
+		try
+		{
+			if (JsonNode.Parse(text) is JsonObject obj)
+			{
+				if (obj.TryGetPropertyValue("ok", out JsonNode okNode) &&
+					okNode is JsonValue okValue &&
+					okValue.TryGetValue(out bool ok) &&
+					!ok)
+				{
+					return true;
+				}
+				if (obj.ContainsKey("error"))
+				{
+					return true;
+				}
+				if (obj.TryGetPropertyValue("error_code", out JsonNode ecNode) &&
+					ecNode is JsonValue ecValue &&
+					ecValue.TryGetValue(out int ec) &&
+					ec != 0)
+				{
+					return true;
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return false;
+	}
+
 	private static string RunTool(string name, JsonObject args)
 	{
+		int workers = Interlocked.Increment(ref _activeWorkers);
+		if (workers > MaxToolWorkers)
+		{
+			Interlocked.Decrement(ref _activeWorkers);
+			throw new McpToolException("tool '" + name + "' rejected: " + MaxToolWorkers + " tool calls are already running or timed out; retry shortly");
+		}
 		string result = null;
 		Exception error = null;
 		Thread worker = new Thread(() =>
@@ -516,6 +777,10 @@ internal static class McpServer
 			{
 				error = ex;
 			}
+			finally
+			{
+				Interlocked.Decrement(ref _activeWorkers);
+			}
 		})
 		{
 			IsBackground = true,
@@ -526,7 +791,7 @@ internal static class McpServer
 		{
 			int seconds = McpHost.ToolTimeoutMs / 1000;
 			CoreLogger.Write("mcp", "tool " + name + " timed out after " + seconds + "s");
-			throw new McpToolException("tool '" + name + "' timed out after " + seconds + "s");
+			throw new McpToolException("tool '" + name + "' timed out after " + seconds + "s; outcome unknown (the call may still complete)");
 		}
 		if (error != null)
 		{

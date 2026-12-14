@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -57,10 +58,13 @@ internal static class McpTools
 	// ------------------------------------------------------------------ catalog
 
 	private const string WorksheetIndexSchema =
-		"""{"type":"integer","description":"0-based worksheet index (default 1 if omitted; see mathcad_list_worksheets)"}""";
+		"""{"type":"integer","description":"0-based worksheet index (default: active worksheet)"}""";
 
 	private const string WorksheetNameSchema =
-		"""{"type":"string","description":"worksheet name or full path (case-insensitive alternative to index)"}""";
+		"""{"type":"string","description":"worksheet name or full path (default: active worksheet)"}""";
+
+	private const string SaveSchema =
+		"""{"type":"string","enum":["save","prompt","discard"],"description":"default discard"}""";
 
 	private static string WsSchema(string extraProps = "", string required = "")
 	{
@@ -78,102 +82,120 @@ internal static class McpTools
 	private static readonly (string name, string description, string schema)[] ToolDefs =
 	{
 		("mathcad_status",
-		 "Report whether Mathcad Prime is running and, if so, its version, open worksheet count, visibility and active worksheet.",
+		 "Report running state, pid, version, worksheet count and active worksheet with its active flag.",
 		 """{"type":"object","properties":{}}"""),
 		("mathcad_open",
-		 "Open a worksheet (.mcdx/.mctx) or create a new one when path is empty. Linux paths are mapped to Z:\\ automatically.",
+		 "Open a worksheet (.mcdx/.mctx), or create untitled when path omitted; returns worksheet info. Linux / maps to Z:\\.",
 		 """{"type":"object","properties":{"path":{"type":"string","description":"worksheet path; omit or empty for a new untitled worksheet"}}}"""),
 		("mathcad_open_ex",
-		 "Open a worksheet via OpenEx with WorksheetReadonlyOptions (FileLocationHistoryDisabled, OperationsWithEnabledStateGeneration, RequestToUpdateInputsEnabled, CaseInsensitiveAliasComparisonEnabled).",
+		 "Open with WorksheetReadonlyOptions (e.g. FileLocationHistoryDisabled); returns worksheet info plus optionResults.",
 		 """{"type":"object","properties":{"path":{"type":"string","description":"worksheet path; omit or empty for new"},"options":{"type":"object","description":"map of option name to bool/int value"}}}"""),
 		("mathcad_list_worksheets",
-		 "List open worksheets with index, name, title, full path, modified/read-only state, working directory, tab name, closing prompt, displayed path and calculation timeout where readable.",
+		 "List open worksheets with index, name, title, fullName, modified, readOnly and active flag.",
 		 """{"type":"object","properties":{}}"""),
 		("mathcad_visible",
-		 "Get or set Application.Visible (omit visible to read current state).",
+		 "Read Application.Visible, or set it when visible is given; returns {ok, visible, changed}.",
 		 """{"type":"object","properties":{"visible":{"type":"boolean","description":"true to show the Mathcad window, false to hide it"}}}"""),
 		("mathcad_active_worksheet",
-		 "Return info about Application.ActiveWorksheet, or a null active when none is active.",
+		 "Return info about the active worksheet, or {active:null} when none is active.",
 		 """{"type":"object","properties":{}}"""),
 		("mathcad_close_all",
-		 "Close every open worksheet with the given save option (CloseAll).",
-		 """{"type":"object","properties":{"save":{"type":"string","enum":["save","prompt","discard"]}}}"""),
+		 "Close all worksheets (save=save|prompt|discard, default discard); returns {ok, closed, remaining}.",
+		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
 		("mathcad_activate",
-		 "Bring a worksheet to the front. Address by index or worksheet name/path.",
+		 "Bring a worksheet to the front; index/worksheet default to active. Returns {ok}.",
 		 WsSchema()),
 		("mathcad_close",
-		 "Close a worksheet. save = save | prompt | discard (default discard).",
-		 WsSchema("\"save\":{\"type\":\"string\",\"enum\":[\"save\",\"prompt\",\"discard\"]}")),
+		 "Close worksheet; index/worksheet default active, save defaults discard. Returns {ok, closed}.",
+		 WsSchema("\"save\":" + SaveSchema)),
 		("mathcad_save",
-		 "Save a worksheet in place.",
+		 "Save a worksheet in place; index/worksheet default to active. Returns {ok}.",
 		 WsSchema()),
 		("mathcad_save_as",
-		 "Save a worksheet under a new path (.mcdx or .mctx).",
+		 "Save worksheet under path (.mcdx/.mctx); index/worksheet default active. Returns {ok, path}.",
 		 WsSchema("\"path\":{\"type\":\"string\"}", "path")),
 		("mathcad_recalculate",
-		 "Recalculate the whole worksheet (Worksheet.Synchronize).",
+		 "Recalculate the worksheet (Synchronize); index/worksheet default active. Returns {ok}.",
 		 WsSchema()),
 		("mathcad_pause",
-		 "Pause calculation of a worksheet.",
+		 "Pause worksheet calculation; index/worksheet default active. Returns {ok}.",
 		 WsSchema()),
 		("mathcad_resume",
-		 "Resume calculation of a worksheet.",
+		 "Resume worksheet calculation; index/worksheet default active. Returns {ok}.",
 		 WsSchema()),
 		("mathcad_set_title",
-		 "Set the worksheet title.",
+		 "Set the worksheet title; index/worksheet default active. Returns {ok}.",
 		 WsSchema("\"title\":{\"type\":\"string\"}", "title")),
 		("mathcad_set_calculation_timeout",
-		 "Set Worksheet.DefaultCalculationTimeout (seconds) for default Get/SetValue operations.",
+		 "Set DefaultCalculationTimeout (seconds); index/worksheet default active. Returns {ok, seconds}.",
 		 WsSchema("\"seconds\":{\"type\":\"integer\"}", "seconds")),
 		("mathcad_inputs",
-		 "List the input-control aliases defined in a worksheet.",
+		 "List input-control aliases; index/worksheet default active. Returns {count, aliases}.",
 		 WsSchema()),
 		("mathcad_outputs",
-		 "List the output-control aliases defined in a worksheet.",
+		 "List output-control aliases; index/worksheet default active. Returns {count, aliases}.",
 		 WsSchema()),
 		("mathcad_set_value",
-		 "Set a numeric value (and optional units) on an input control by alias. Needs an Input Control region in the worksheet.",
+		 "Set numeric value on an input-control alias (needs Input region); default active. Returns {ok, return_code}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"},\"value\":{\"type\":\"number\"},\"units\":{\"type\":\"string\"}", "alias,value")),
 		("mathcad_get_value",
-		 "Read an output control by alias (OutputGetValue: real / string / matrix, units, error code).",
+		 "Read output-control value by alias (needs Output region); default active. Returns real/string/units/error_code.",
 		 WsSchema("\"alias\":{\"type\":\"string\"}", "alias")),
 		("mathcad_get_value_as",
-		 "Read an output control by alias converted to the requested units (OutputGetRealValueAs).",
+		 "Read output-control value by alias in units (needs Output region); default active. Returns {units, real, error_code}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"},\"units\":{\"type\":\"string\"}", "alias,units")),
 		("mathcad_get_input_value",
-		 "Read an input control by alias (InputGetValue).",
+		 "Read input-control value by alias; default active sheet. Returns real/string/units/error_code.",
 		 WsSchema("\"alias\":{\"type\":\"string\"}", "alias")),
 		("mathcad_set_string",
-		 "Set a string value on an input control by alias.",
+		 "Set string value on an input-control alias (needs Input region); default active. Returns {ok, return_code}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}", "alias,value")),
 		("mathcad_get_string",
-		 "Read an output control string by alias.",
+		 "Read output-control string by alias; default active sheet. Returns {value}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"}", "alias")),
 		("mathcad_set_sexpr",
-		 "Set an S-expression value on an input control by alias.",
+		 "Set S-expression on an input-control alias (needs Input region); default active. Returns {ok, return_code}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"},\"expr\":{\"type\":\"string\"}", "alias,expr")),
 		("mathcad_get_sexpr",
-		 "Read an output control S-expression by alias.",
+		 "Read output-control S-expression by alias; default active sheet. Returns {value}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"}", "alias")),
 		("mathcad_set_matrix",
-		 "Set a numeric matrix (2D array of values) and optional units on an input control by alias. Needs an Input Control region.",
+		 "Set numeric matrix on an input-control alias; default active. Returns {ok, return_code, rows, columns, element_errors}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"},\"values\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}},\"units\":{\"type\":\"string\"}", "alias,values")),
 		("mathcad_get_matrix",
-		 "Read an output control matrix by alias (OutputGetMatrixValue), returned as rows/columns/values JSON array of arrays.",
+		 "Read output-control matrix by alias; default active. Returns {rows, columns, values, error_code}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"}", "alias")),
 		("mathcad_get_input_matrix",
-		 "Read an input control matrix by alias (InputGetMatrixValue), returned as rows/columns/values JSON array of arrays.",
+		 "Read input-control matrix by alias; default active. Returns {rows, columns, values, error_code}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"}", "alias")),
 		("mathcad_get_matrix_as",
-		 "Read an output control matrix by alias converted to requested units (OutputGetMatrixValueAs).",
+		 "Read output-control matrix by alias in units; default active. Returns {rows, columns, values, units}.",
 		 WsSchema("\"alias\":{\"type\":\"string\"},\"units\":{\"type\":\"string\"}", "alias,units")),
 		("mathcad_set_values",
-		 "Batch-set several input controls by alias using ValuesSetter methods (real, string, sexpr or matrix) and SetValues(timeout_seconds); returns per-item return codes.",
-		 WsSchema("\"items\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"alias\":{\"type\":\"string\"},\"type\":{\"type\":\"string\",\"enum\":[\"real\",\"string\",\"sexpr\",\"matrix\"]},\"value\":{},\"units\":{\"type\":\"string\"}},\"required\":[\"alias\",\"type\",\"value\"]}},\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"seconds passed to SetValues; -1 waits indefinitely (default -1)\"}", "items")),
+		 "Batch-set input controls by alias (real/string/sexpr/matrix), timeout_seconds default 10; returns per-item codes.",
+		 WsSchema("\"items\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"alias\":{\"type\":\"string\"},\"type\":{\"type\":\"string\",\"enum\":[\"real\",\"string\",\"sexpr\",\"matrix\"]},\"value\":{},\"units\":{\"type\":\"string\"}},\"required\":[\"alias\",\"type\",\"value\"]}},\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"seconds passed to SetValues (default 10; -1 waits indefinitely)\"}", "items")),
 		("mathcad_quit",
-		 "Close every open worksheet with the given save option, then shut Mathcad Prime down. Equivalent to mathcad_kill once the worksheets are dealt with.",
-		 """{"type":"object","properties":{"save":{"type":"string","enum":["save","prompt","discard"]}}}""")
+		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
+		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
+		("mathcad_workspace_create",
+		 "Create worksheet, save to path and set title (default: file name), returns {index, name, fullName, title, active}.",
+		 """{"type":"object","properties":{"path":{"type":"string","description":"optional .mcdx/.mctx path to save the new worksheet to"},"title":{"type":"string","description":"optional title; default file name without extension, else Untitled"}}}"""),
+		("mathcad_help",
+		 "Return a short cheat sheet of the embedded Mathcad MCP tools, defaults and typical workflow.",
+		 """{"type":"object","properties":{}}""")
 	};
+
+	public static bool IsKnownTool(string name)
+	{
+		foreach ((string toolName, string _, string _) in ToolDefs)
+		{
+			if (string.Equals(toolName, name, StringComparison.Ordinal))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	public static JsonArray ToolCatalog()
 	{
@@ -192,7 +214,17 @@ internal static class McpTools
 
 	// ------------------------------------------------------------------ dispatch
 
+	private static readonly object CallLock = new object();
+
 	public static string Call(string name, JsonObject args)
+	{
+		lock (CallLock)
+		{
+			return CallCore(name, args);
+		}
+	}
+
+	private static string CallCore(string name, JsonObject args)
 	{
 		switch (name)
 		{
@@ -217,7 +249,7 @@ internal static class McpTools
 			int after = WorksheetCount(app);
 			return Json(new JsonObject
 			{
-				["ok"] = true,
+				["ok"] = after == 0,
 				["closed"] = before - after,
 				["remaining"] = after
 			});
@@ -388,6 +420,10 @@ internal static class McpTools
 			return Json(SetValues(args));
 		case "mathcad_quit":
 			return Json(Quit(args));
+		case "mathcad_workspace_create":
+			return Json(WorkspaceCreate(args));
+		case "mathcad_help":
+			return Json(new JsonObject { ["help"] = HelpText });
 		default:
 			throw new McpToolException("unknown tool: " + name);
 		}
@@ -406,7 +442,12 @@ internal static class McpTools
 
 	private static int WorksheetCount(object app)
 	{
-		return GetInt(McpReflect.GetProperty(app, "Worksheets"), "Count", 0);
+		object sheets = McpReflect.GetProperty(app, "Worksheets");
+		if (!McpReflect.TryGetProperty(sheets, "Count", out object raw) || raw == null)
+		{
+			throw new McpToolException("could not read Worksheets.Count");
+		}
+		return Convert.ToInt32(raw, CultureInfo.InvariantCulture);
 	}
 
 	private static JsonObject StatusSnapshot()
@@ -432,7 +473,7 @@ internal static class McpTools
 			if (McpReflect.TryGetProperty(app, "ActiveWorksheet", out active) && active != null)
 			{
 				int idx = IndexOfWorksheet(app, active, -1);
-				snapshot["activeWorksheet"] = WorksheetInfo(active, idx);
+				snapshot["activeWorksheet"] = WorksheetInfo(active, idx, active: true);
 			}
 		}
 		catch (Exception)
@@ -466,7 +507,12 @@ internal static class McpTools
 			throw new McpToolException("CreateWorksheetReadonlyOptions returned null");
 		}
 		JsonObject optionResults = new JsonObject();
-		if (args.TryGetPropertyValue("options", out JsonNode optionsNode) && optionsNode is JsonObject opts)
+		args.TryGetPropertyValue("options", out JsonNode optionsNode);
+		if (optionsNode != null && optionsNode is not JsonObject)
+		{
+			throw new McpToolException("options must be an object");
+		}
+		if (optionsNode is JsonObject opts)
 		{
 			foreach (KeyValuePair<string, JsonNode> kv in opts)
 			{
@@ -512,23 +558,49 @@ internal static class McpTools
 	private static JsonObject ActiveWorksheetInfo()
 	{
 		object app = App();
-		object active = null;
-		try
-		{
-			McpReflect.TryGetProperty(app, "ActiveWorksheet", out active);
-		}
-		catch (Exception)
-		{
-			active = null;
-		}
+		object active = GetActiveWorksheet(app);
 		if (active == null)
 		{
 			return new JsonObject { ["active"] = null };
 		}
 		int idx = IndexOfWorksheet(app, active, -1);
-		JsonObject info = WorksheetInfo(active, idx);
-		info["active"] = true;
-		return info;
+		return WorksheetInfo(active, idx, active: true);
+	}
+
+	private static bool RemainingArePristineBlank(object app)
+	{
+		try
+		{
+			object sheets = McpReflect.GetProperty(app, "Worksheets");
+			int count = GetStrictInt(sheets, "Count");
+			if (count == 0)
+			{
+				return true;
+			}
+			for (int i = 0; i < count; i++)
+			{
+				object ws = McpReflect.Invoke(sheets, "Item", i);
+				if (ws == null)
+				{
+					return false;
+				}
+				string full = GetString(ws, "FullName", "");
+				string name = GetString(ws, "Name", "");
+				if (full.Length > 0 || !name.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase))
+				{
+					return false;
+				}
+				if (GetBool(ws, "Modified", true))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
 	}
 
 	private static JsonObject Quit(JsonObject args)
@@ -537,14 +609,15 @@ internal static class McpTools
 		object app = App();
 		int closed = 0;
 		int failed = 0;
+		int initial = 0;
 		try
 		{
-			int remaining = WorksheetCount(app);
-			int guard = remaining + 8;
-			while (remaining > 0 && guard-- > 0)
+			initial = WorksheetCount(app);
+			int guard = initial + 8;
+			while (closed < initial && guard-- > 0)
 			{
 				object sheets = McpReflect.GetProperty(app, "Worksheets");
-				int count = GetInt(sheets, "Count", 0);
+				int count = WorksheetCount(app);
 				if (count <= 0)
 				{
 					break;
@@ -569,24 +642,37 @@ internal static class McpTools
 					}
 					catch (Exception)
 					{
+						// A closed or disposed worksheet cannot report IsOpen; treat as closed.
+						isOpen = false;
+						break;
 					}
 					Thread.Sleep(50);
 				}
 				if (isOpen)
 				{
 					failed++;
-					break;
+					continue;
 				}
 				closed++;
-				remaining = Math.Max(0, remaining - 1);
 			}
 		}
 		catch (Exception)
 		{
 			failed++;
 		}
+		int leftOpen;
+		try
+		{
+			leftOpen = WorksheetCount(app);
+		}
+		catch (Exception)
+		{
+			leftOpen = -1;
+		}
+		bool pristineOk = leftOpen > 0 && RemainingArePristineBlank(app);
 		IntPtr hwnd = FindMainWindow();
-		if (hwnd != IntPtr.Zero)
+		bool canQuit = hwnd != IntPtr.Zero && failed == 0 && (leftOpen == 0 || pristineOk);
+		if (canQuit)
 		{
 			ThreadPool.QueueUserWorkItem(_ =>
 			{
@@ -603,28 +689,41 @@ internal static class McpTools
 					CoreLogger.Write("mcp", "quit WM_CLOSE failed: " + ex.Message);
 				}
 				Thread.Sleep(3000);
-				// The worksheet close loop has already honoured the save option.
-				// If the shell's WM_CLOSE handler is stuck (e.g. a hidden prompt),
-				// finish the quit rather than leaving a dead window behind.
+				// Only kill after a clean close loop and no user worksheets left open.
 				try
 				{
-					using System.Diagnostics.Process self = System.Diagnostics.Process.GetCurrentProcess();
-					self.Kill();
+					int remaining = WorksheetCount(app);
+					if (remaining == 0 || RemainingArePristineBlank(app))
+					{
+						using System.Diagnostics.Process self = System.Diagnostics.Process.GetCurrentProcess();
+						self.Kill();
+					}
 				}
 				catch (Exception)
 				{
 				}
 			});
 		}
-		return new JsonObject
+		else if (failed > 0 || leftOpen != 0)
 		{
-			["ok"] = hwnd != IntPtr.Zero,
+			CoreLogger.Write("mcp", "quit skipped: failed=" + failed + " leftOpen=" + leftOpen);
+		}
+		JsonObject result = new JsonObject
+		{
+			["ok"] = canQuit,
 			["was_running"] = true,
 			["closed"] = closed,
 			["close_failures"] = failed,
-			["graceful"] = hwnd != IntPtr.Zero,
+			["graceful"] = canQuit,
 			["forced_kill"] = false
 		};
+		if (!canQuit)
+		{
+			result["error"] = failed > 0 || (leftOpen != 0 && !pristineOk)
+				? "quit skipped: worksheets did not all close cleanly (failed=" + failed + ", remaining=" + leftOpen + "); resolve prompts or unsaved worksheets first"
+				: "quit skipped: main window not found";
+		}
+		return result;
 	}
 
 	private static IntPtr FindMainWindow()
@@ -677,16 +776,35 @@ internal static class McpTools
 
 	// ------------------------------------------------------------------ worksheets
 
+	private static object GetActiveWorksheet(object app)
+	{
+		if (!McpReflect.TryGetProperty(app, "ActiveWorksheet", out object active))
+		{
+			return null;
+		}
+		return active;
+	}
+
 	private static JsonArray ListWorksheets()
 	{
 		object app = App();
 		object sheets = McpReflect.GetProperty(app, "Worksheets");
-		int count = GetInt(sheets, "Count", 0);
+		int count = GetStrictInt(sheets, "Count");
+		object active = null;
+		try
+		{
+			active = GetActiveWorksheet(app);
+		}
+		catch (Exception)
+		{
+			active = null;
+		}
+		int activeIndex = active != null ? IndexOfWorksheet(app, active, -1) : -1;
 		JsonArray list = new JsonArray();
 		for (int i = 0; i < count; i++)
 		{
 			object ws = McpReflect.Invoke(sheets, "Item", i);
-			list.Add(WorksheetInfo(ws, i));
+			list.Add(WorksheetInfo(ws, i, active: i == activeIndex));
 		}
 		return list;
 	}
@@ -695,7 +813,7 @@ internal static class McpTools
 	{
 		object app = App();
 		object sheets = McpReflect.GetProperty(app, "Worksheets");
-		int count = GetInt(sheets, "Count", 0);
+		int count = GetStrictInt(sheets, "Count");
 
 		string byName = StrArg(args, "worksheet");
 		if (!string.IsNullOrEmpty(byName))
@@ -703,39 +821,76 @@ internal static class McpTools
 			string win = ToWinPath(byName);
 			string rawBase = BaseName(byName);
 			string rawStem = StripExtension(rawBase);
+			bool hasDirectory = byName.IndexOf('/') >= 0 || byName.IndexOf('\\') >= 0 || (byName.Length >= 2 && byName[1] == ':');
 			List<string> names = new List<string>();
+			List<(object ws, int index)> matches = new List<(object ws, int index)>();
 			for (int i = 0; i < count; i++)
 			{
 				object ws = McpReflect.Invoke(sheets, "Item", i);
-				string name = GetString(ws, "Name", "");
-				string full = GetString(ws, "FullName", "");
+				string name = GetStrictString(ws, "Name");
+				string full = GetStrictString(ws, "FullName");
 				names.Add(name.Length > 0 ? name : full);
 				string fullBase = BaseName(full);
 				string fullStem = StripExtension(fullBase);
-				if (string.Equals(name, byName, StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(full, byName, StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(full, win, StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(name, rawStem, StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(fullStem, rawStem, StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(fullBase, rawBase, StringComparison.OrdinalIgnoreCase))
+				bool match;
+				if (hasDirectory)
 				{
-					return (ws, i);
+					match = string.Equals(full, byName, StringComparison.OrdinalIgnoreCase) ||
+						string.Equals(full, win, StringComparison.OrdinalIgnoreCase);
 				}
+				else
+				{
+					match = string.Equals(name, byName, StringComparison.OrdinalIgnoreCase) ||
+						string.Equals(name, rawStem, StringComparison.OrdinalIgnoreCase) ||
+						string.Equals(fullBase, rawBase, StringComparison.OrdinalIgnoreCase) ||
+						string.Equals(fullStem, rawStem, StringComparison.OrdinalIgnoreCase) ||
+						string.Equals(full, byName, StringComparison.OrdinalIgnoreCase) ||
+						string.Equals(fullBase, byName, StringComparison.OrdinalIgnoreCase);
+				}
+				if (match)
+				{
+					matches.Add((ws, i));
+				}
+			}
+			if (matches.Count == 1)
+			{
+				return matches[0];
+			}
+			if (matches.Count > 1)
+			{
+				throw new McpToolException("worksheet '" + byName + "' is ambiguous: matches " + string.Join(", ", matches.Select(m => m.index + ":" + names[m.index])) +
+					"; pass index or a full path");
 			}
 			throw new McpToolException("no open worksheet matches '" + byName + "' (open: " + string.Join(", ", names) + ")");
 		}
 
-		int index = IntArg(args, "index", 1);
-		if (index < 0 || index >= count)
+		if (args.TryGetPropertyValue("index", out JsonNode indexNode) && indexNode != null)
 		{
-			throw new McpToolException($"worksheet index {index} out of range (0..{count - 1})");
+			int index = ParseIntNode(indexNode, "index");
+			if (index < 0 || index >= count)
+			{
+				throw new McpToolException($"worksheet index {index} out of range (0..{count - 1})");
+			}
+			object sheet = McpReflect.Invoke(sheets, "Item", index);
+			if (sheet == null)
+			{
+				throw new McpToolException("worksheet at index " + index + " returned null");
+			}
+			return (sheet, index);
 		}
-		object sheet = McpReflect.Invoke(sheets, "Item", index);
-		if (sheet == null)
+
+		// Default: the active worksheet.
+		object active = GetActiveWorksheet(app);
+		if (active == null)
 		{
-			throw new McpToolException("worksheet at index " + index + " returned null");
+			throw new McpToolException("no active worksheet; open or create one, or pass index or worksheet");
 		}
-		return (sheet, index);
+		int activeIndex = IndexOfWorksheet(app, active, -1);
+		if (activeIndex < 0)
+		{
+			throw new McpToolException("active worksheet is not in the Worksheets collection; pass index or worksheet");
+		}
+		return (active, activeIndex);
 	}
 
 	private static object WorksheetAt(JsonObject args) => ResolveWorksheet(args).ws;
@@ -744,6 +899,14 @@ internal static class McpTools
 	{
 		string full = GetString(ws, "FullName", "");
 		string name = GetString(ws, "Name", "");
+		try
+		{
+			full = GetStrictString(ws, "FullName");
+			name = GetStrictString(ws, "Name");
+		}
+		catch (Exception)
+		{
+		}
 		try
 		{
 			object sheets = McpReflect.GetProperty(app, "Worksheets");
@@ -779,7 +942,7 @@ internal static class McpTools
 		return fallback;
 	}
 
-	private static JsonObject WorksheetInfo(object ws, int index)
+	private static JsonObject WorksheetInfo(object ws, int index, bool active = false)
 	{
 		if (ws == null)
 		{
@@ -790,11 +953,12 @@ internal static class McpTools
 				["title"] = "",
 				["fullName"] = "",
 				["modified"] = false,
-				["readOnly"] = true
+				["readOnly"] = true,
+				["active"] = active
 			};
 		}
-		string name = GetString(ws, "Name", "");
-		string fullName = GetString(ws, "FullName", "");
+		string name = GetStrictString(ws, "Name");
+		string fullName = GetStrictString(ws, "FullName");
 		string title = "";
 		try
 		{
@@ -813,7 +977,8 @@ internal static class McpTools
 			["title"] = title,
 			["fullName"] = fullName,
 			["modified"] = modified,
-			["readOnly"] = readOnly
+			["readOnly"] = readOnly,
+			["active"] = active
 		};
 		if (SafeGet(ws, "WorksheetWorkingDirectory", out object value))
 		{
@@ -953,6 +1118,41 @@ internal static class McpTools
 		};
 	}
 
+	private const int MaxMatrixElements = 100000;
+
+	private static readonly Dictionary<Type, MethodInfo> MatrixElementGetters = new Dictionary<Type, MethodInfo>();
+
+	private static MethodInfo GetMatrixElementMethod(object matrix)
+	{
+		Type type = matrix.GetType();
+		lock (MatrixElementGetters)
+		{
+			if (MatrixElementGetters.TryGetValue(type, out MethodInfo cached))
+			{
+				return cached;
+			}
+		}
+		MethodInfo found = null;
+		foreach (MethodInfo method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance))
+		{
+			if (string.Equals(method.Name, "GetMatrixElement", StringComparison.OrdinalIgnoreCase) &&
+				method.GetParameters().Length == 3)
+			{
+				found = method;
+				break;
+			}
+		}
+		if (found == null)
+		{
+			throw new McpToolException("GetMatrixElement not found on " + type.FullName);
+		}
+		lock (MatrixElementGetters)
+		{
+			MatrixElementGetters[type] = found;
+		}
+		return found;
+	}
+
 	private static JsonObject MatrixResultInfo(object result)
 	{
 		if (result == null)
@@ -983,12 +1183,13 @@ internal static class McpTools
 			{
 				info["matrix"] = null;
 			}
-			else if (rows > 10000 || cols > 10000 || (long)rows * cols > 10000000L)
+			else if (rows > 10000 || cols > 10000 || (long)rows * cols > MaxMatrixElements)
 			{
-				info["matrix_error"] = $"matrix dimensions too large ({rows}x{cols})";
+				info["matrix_error"] = $"matrix too large to read ({rows}x{cols}; limit {MaxMatrixElements} elements)";
 			}
 			else
 			{
+				MethodInfo getter = GetMatrixElementMethod(matrix);
 				info["rows"] = rows;
 				info["columns"] = cols;
 				JsonArray values = new JsonArray();
@@ -1001,8 +1202,8 @@ internal static class McpTools
 						try
 						{
 							object[] elementArgs = new object[3] { r, c, 0.0 };
-							int erc = Convert.ToInt32(McpReflect.Invoke(matrix, "GetMatrixElement", elementArgs));
-							double v = Convert.ToDouble(elementArgs[2]);
+							int erc = Convert.ToInt32(getter.Invoke(matrix, elementArgs), CultureInfo.InvariantCulture);
+							double v = Convert.ToDouble(elementArgs[2], CultureInfo.InvariantCulture);
 							if (erc != 0)
 							{
 								elementErrors++;
@@ -1016,7 +1217,7 @@ internal static class McpTools
 						catch (Exception)
 						{
 							elementErrors++;
-							row.Add(Number(double.NaN));
+							row.Add(null);
 						}
 					}
 					values.Add(row);
@@ -1039,7 +1240,7 @@ internal static class McpTools
 	{
 		object ws = WorksheetAt(args);
 		JsonArray itemsNode = args["items"] as JsonArray ?? throw new McpToolException("items must be an array");
-		int timeout = IntArg(args, "timeout_seconds", -1);
+		int timeout = IntArg(args, "timeout_seconds", 10);
 		object setter = McpReflect.Invoke(ws, "CreateValuesSetter");
 		if (setter == null)
 		{
@@ -1142,6 +1343,65 @@ internal static class McpTools
 		};
 	}
 
+	// ------------------------------------------------------------------ workspace
+
+	private const string HelpText =
+		"create/open/save/close: mathcad_workspace_create {path?, title?} creates, saves and titles a new worksheet (best first call).\n" +
+		"Other ways: mathcad_open {path} (omit path for untitled), mathcad_save, mathcad_save_as {path}, mathcad_close {save?}.\n" +
+		"index is 0-based (mathcad_list_worksheets); omit index/worksheet to act on the active worksheet.\n" +
+		"mathcad_close defaults to save:\"discard\"; pass save:\"save\" or save:\"prompt\" to keep changes.\n" +
+		"mathcad_close_all and mathcad_quit also default to save:\"discard\".\n" +
+		"recalculate after edits: mathcad_recalculate; pause/resume with mathcad_pause / mathcad_resume.\n" +
+		"mathcad_status and mathcad_list_worksheets show which worksheet is active.\n" +
+		"values: mathcad_set_value, mathcad_set_string, mathcad_set_sexpr, mathcad_set_matrix, mathcad_set_values.\n" +
+		"reads: mathcad_get_value, mathcad_get_value_as, mathcad_get_string, mathcad_get_sexpr, mathcad_get_matrix.\n" +
+		"alias-based value tools need Input Control / Output Control regions in the worksheet; discover aliases with mathcad_inputs / mathcad_outputs.\n" +
+		"Linux paths like /tmp/x.mcdx map to Z:\\tmp\\x.mcdx automatically.\n" +
+		"Typical flow: workspace_create -> set values -> recalculate -> get outputs -> save -> close.\n" +
+		"Reading .mcdx packages directly (regions/results) lives in the separate stdio server, not here.\n" +
+		"Errors come back with isError=true and a JSON payload with ok:false or error.";
+
+	private static JsonObject WorkspaceCreate(JsonObject args)
+	{
+		object app = App();
+		string path = StrArg(args, "path");
+		string target = string.IsNullOrEmpty(path) ? "" : ToWinPath(path);
+		object ws = McpReflect.Invoke(app, "Open", "");
+		if (ws == null)
+		{
+			throw new McpToolException("Open returned null for a new worksheet");
+		}
+		int count = WorksheetCount(app);
+		int index = IndexOfWorksheet(app, ws, count - 1);
+		if (!string.IsNullOrEmpty(target))
+		{
+			McpReflect.Invoke(ws, "SaveAs", target);
+		}
+		string title = StrArg(args, "title");
+		if (title == null)
+		{
+			title = string.IsNullOrEmpty(path)
+				? "Untitled"
+				: StripExtension(BaseName(path));
+			if (title.Length == 0)
+			{
+				title = "Untitled";
+			}
+		}
+		McpReflect.Invoke(ws, "SetTitle", title);
+		object active = null;
+		try
+		{
+			active = GetActiveWorksheet(app);
+		}
+		catch (Exception)
+		{
+			active = null;
+		}
+		int activeIndex = active != null ? IndexOfWorksheet(app, active, -1) : -1;
+		return WorksheetInfo(ws, index, active: activeIndex == index);
+	}
+
 	// ------------------------------------------------------------------ helpers
 
 	private static bool SafeGet(object target, string name, out object value)
@@ -1160,6 +1420,24 @@ internal static class McpTools
 	private static string GetString(object target, string name, string fallback)
 	{
 		return SafeGet(target, name, out object value) ? (value as string ?? fallback) : fallback;
+	}
+
+	private static string GetStrictString(object target, string name)
+	{
+		if (!McpReflect.TryGetProperty(target, name, out object value) || value == null)
+		{
+			throw new McpToolException("could not read " + target?.GetType().Name + "." + name);
+		}
+		return value as string ?? Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+	}
+
+	private static int GetStrictInt(object target, string name)
+	{
+		if (!McpReflect.TryGetProperty(target, name, out object value) || value == null)
+		{
+			throw new McpToolException("could not read " + target?.GetType().Name + "." + name);
+		}
+		return Convert.ToInt32(value, CultureInfo.InvariantCulture);
 	}
 
 	private static bool GetBool(object target, string name, bool fallback)
@@ -1256,6 +1534,19 @@ internal static class McpTools
 		return dot > 0 ? name.Substring(0, dot) : name;
 	}
 
+	private static readonly Lazy<bool> IsWine = new Lazy<bool>(() =>
+	{
+		try
+		{
+			return System.Runtime.InteropServices.NativeLibrary.TryLoad("ntdll.dll", out IntPtr module) &&
+				System.Runtime.InteropServices.NativeLibrary.TryGetExport(module, "wine_get_version", out IntPtr _);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	});
+
 	private static string ToWinPath(string path)
 	{
 		if (string.IsNullOrEmpty(path))
@@ -1266,7 +1557,7 @@ internal static class McpTools
 		{
 			return path;
 		}
-		if (path.StartsWith('/'))
+		if (path.StartsWith('/') && IsWine.Value)
 		{
 			return "Z:" + path.Replace('/', '\\');
 		}
@@ -1304,7 +1595,7 @@ internal static class McpTools
 			"OperationsWithEnabledStateGeneration", StringComparison.OrdinalIgnoreCase);
 		if (node == null)
 		{
-			return isOperationsOption ? 0 : "";
+			return isOperationsOption ? 0 : false;
 		}
 		if (node is JsonValue v)
 		{
@@ -1399,9 +1690,13 @@ internal static class McpTools
 			{
 				return (int)l;
 			}
-			if (v.TryGetValue<double>(out double d) && d >= int.MinValue && d <= int.MaxValue)
+			if (v.TryGetValue<double>(out double d))
 			{
-				return (int)Math.Round(d);
+				if (!double.IsFinite(d) || Math.Floor(d) != d || d < int.MinValue || d > int.MaxValue)
+				{
+					throw new McpToolException(key + " must be an integer");
+				}
+				return (int)d;
 			}
 		}
 		if (int.TryParse(node.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
@@ -1430,6 +1725,10 @@ internal static class McpTools
 		{
 			if (v.TryGetValue<double>(out double d))
 			{
+				if (!double.IsFinite(d))
+				{
+					throw new McpToolException(what + " must be a finite number");
+				}
 				return d;
 			}
 			if (v.TryGetValue<long>(out long l))
@@ -1443,11 +1742,19 @@ internal static class McpTools
 			if (v.TryGetValue<string>(out string s) &&
 				double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double ds))
 			{
+				if (!double.IsFinite(ds))
+				{
+					throw new McpToolException(what + " must be a finite number");
+				}
 				return ds;
 			}
 		}
 		if (double.TryParse(node.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed))
 		{
+			if (!double.IsFinite(parsed))
+			{
+				throw new McpToolException(what + " must be a finite number");
+			}
 			return parsed;
 		}
 		throw new McpToolException(what + " must be a number");

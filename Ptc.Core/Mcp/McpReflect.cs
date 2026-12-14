@@ -36,10 +36,6 @@ internal static class McpReflect
 			ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
 			throw;
 		}
-		catch (Exception)
-		{
-			return false;
-		}
 	}
 
 	public static object GetProperty(object target, string name)
@@ -110,7 +106,7 @@ internal static class McpReflect
 		foreach (MethodInfo method in candidates)
 		{
 			ParameterInfo[] parameters = method.GetParameters();
-			if (parameters.Length != args.Length)
+			if (!ParametersMatch(parameters, args.Length))
 			{
 				continue;
 			}
@@ -127,7 +123,7 @@ internal static class McpReflect
 			try
 			{
 				object result = method.Invoke(target, converted);
-				for (int i = 0; i < parameters.Length; i++)
+				for (int i = 0; i < args.Length; i++)
 				{
 					if (parameters[i].ParameterType.IsByRef)
 					{
@@ -168,11 +164,32 @@ internal static class McpReflect
 		return null;
 	}
 
+	private static bool ParametersMatch(ParameterInfo[] parameters, int argCount)
+	{
+		if (argCount > parameters.Length)
+		{
+			return false;
+		}
+		for (int i = argCount; i < parameters.Length; i++)
+		{
+			if (!parameters[i].IsOptional)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	private static object[] ConvertArguments(ParameterInfo[] parameters, object[] args)
 	{
 		object[] converted = new object[parameters.Length];
 		for (int i = 0; i < parameters.Length; i++)
 		{
+			if (i >= args.Length)
+			{
+				converted[i] = parameters[i].HasDefaultValue ? parameters[i].DefaultValue : Type.Missing;
+				continue;
+			}
 			Type parameterType = parameters[i].ParameterType;
 			Type targetType = parameterType.IsByRef ? parameterType.GetElementType() : parameterType;
 			converted[i] = ConvertArgument(args[i], targetType);
@@ -188,9 +205,9 @@ internal static class McpReflect
 		}
 		if (value == null)
 		{
-			if (targetType.IsValueType)
+			if (targetType.IsValueType && Nullable.GetUnderlyingType(targetType) == null)
 			{
-				return Activator.CreateInstance(targetType);
+				throw new ArgumentException("null cannot be passed for value type " + targetType.Name);
 			}
 			return null;
 		}

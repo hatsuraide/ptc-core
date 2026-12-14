@@ -276,14 +276,49 @@ unreliable under Wine. If the port is already in use the server logs once and
 retries every 30 s; a failed bind or tool error never crashes or blocks
 Mathcad.
 
-Transport: `POST /mcp` with a JSON-RPC 2.0 body (JSON reply with
-`Content-Type: application/json`; notifications such as
-`notifications/initialized` get `202 Accepted` and no JSON-RPC reply).
+Transport: `POST /mcp` with a JSON-RPC 2.0 body (single message or batch;
+JSON reply with `Content-Type: application/json`; notifications and response
+objects get `202 Accepted` and no JSON-RPC reply; a UTF-8 BOM is stripped).
 `GET /mcp` returns `405` plain text (no SSE stream); unknown paths return
-`404`. Request bodies are capped at 1 MB and connections are closed after each
-response. `initialize` echoes the requested protocol version and reports
-`serverInfo.name = "mathcad-mcp-embedded"`, `ping` answers `{}`, and unknown
-methods return JSON-RPC error `-32601`.
+`404`; other methods `405`; missing `Content-Type: application/json` `415`.
+Requests are guarded: `Host` must be `127.0.0.1:<port>` or `localhost:<port>`,
+an `Origin` header is rejected unless it is a loopback origin (403). Request
+bodies are capped at 1 MB, concurrent connections and tool workers are capped,
+each request has an 8 s read deadline, and connections are closed after each
+response. `initialize` reports `serverInfo.name = "mathcad-mcp-embedded"`,
+`ping` answers `{}`, unknown methods return `-32601`, malformed JSON `-32700`,
+and bad `tools/call` params (unknown tool, non-object `arguments`, bad types)
+`-32602`.
+
+**34 tools**, all flat JSON results, matching the standalone server's shapes:
+
+| group | tools |
+| --- | --- |
+| status / window | `mathcad_status`, `mathcad_visible`, `mathcad_active_worksheet`, `mathcad_quit` |
+| open / close | `mathcad_open`, `mathcad_open_ex`, `mathcad_workspace_create`, `mathcad_list_worksheets`, `mathcad_activate`, `mathcad_close`, `mathcad_close_all`, `mathcad_save`, `mathcad_save_as` |
+| calculation | `mathcad_recalculate`, `mathcad_pause`, `mathcad_resume`, `mathcad_set_title`, `mathcad_set_calculation_timeout` |
+| aliases | `mathcad_inputs`, `mathcad_outputs` |
+| values | `mathcad_set_value`, `mathcad_get_value`, `mathcad_get_value_as`, `mathcad_get_input_value`, `mathcad_set_string`, `mathcad_get_string`, `mathcad_set_sexpr`, `mathcad_get_sexpr`, `mathcad_set_matrix`, `mathcad_get_matrix`, `mathcad_get_input_matrix`, `mathcad_get_matrix_as`, `mathcad_set_values` |
+| help | `mathcad_help` (one-call cheat sheet) |
+
+`mathcad_workspace_create {path?, title?}` creates a new worksheet, saves it
+to `path` when given (Linux paths map to `Z:\...`), sets the title (default:
+file name without extension, else `Untitled`) and returns
+`{index, name, fullName, title, active}`. Everywhere `index`/`worksheet` is
+optional the default is the **active worksheet** (`Application.ActiveWorksheet`);
+if nothing is active the tool returns a clear error. `index` is 0-based.
+`mathcad_close`, `mathcad_close_all` and `mathcad_quit` default to
+`save:"discard"`. Listings and `mathcad_status` carry an `active` boolean per
+worksheet. Tool calls are serialized; a call runs on a worker with a 15 s
+timeout (a timeout reports "outcome unknown"), and `isError` is true whenever
+the payload says `ok:false` or carries an `error` field (or nonzero
+`error_code`). `mathcad_quit` skips both `WM_CLOSE` and the fallback kill when
+any worksheet failed to close or a save prompt may still be open.
+
+Typical agent flow: `mathcad_workspace_create` -> `mathcad_set_value` /
+`mathcad_set_values` -> `mathcad_recalculate` -> `mathcad_get_value` ->
+`mathcad_save` -> `mathcad_close`. Alias-based value tools need Input/Output
+Control regions in the worksheet.
 
 Client config (remote HTTP MCP, opencode form; adapt the wrapper for other
 clients — the URL is the whole endpoint):
@@ -297,33 +332,14 @@ same public `Spirit.CMathcadPrimeApplication` real subject that
 `MathcadPrimeClassFactory` wraps for COM (worksheets come from
 `Worksheets.Item(index)` as `Spirit.CMathcadPrimeWorksheet`), and every call
 marshals to the WPF dispatcher through `MathcadPrimeComServerManager`'s
-`InvokeDelegate`. Each tool call is run on a worker with a 15 s timeout, so a
-busy UI turns into a tool error instead of a hung HTTP request.
-
-The embedded catalog has the same names, arguments and JSON result shapes as
-the standalone server for the in-process automation surface (32 tools):
-`mathcad_status`, `mathcad_open`, `mathcad_open_ex`,
-`mathcad_list_worksheets`, `mathcad_visible`, `mathcad_active_worksheet`,
-`mathcad_close_all`, `mathcad_activate`, `mathcad_close`, `mathcad_save`,
-`mathcad_save_as`, `mathcad_recalculate`, `mathcad_pause`,
-`mathcad_resume`, `mathcad_set_title`, `mathcad_set_calculation_timeout`,
-`mathcad_inputs`, `mathcad_outputs`, `mathcad_set_value`,
-`mathcad_get_value`, `mathcad_get_value_as`, `mathcad_get_input_value`,
-`mathcad_set_string`, `mathcad_get_string`, `mathcad_set_sexpr`,
-`mathcad_get_sexpr`, `mathcad_set_matrix`, `mathcad_get_matrix`,
-`mathcad_get_input_matrix`, `mathcad_get_matrix_as`, `mathcad_set_values`
-and `mathcad_quit`. Worksheet tools take the same 0-based `index` (default 1
-when omitted, like the standalone server) or `worksheet` name/path; Linux
-paths are mapped to `Z:\...` automatically.
+`InvokeDelegate`. Tool calls are serialized on the server.
 
 Not contained in the embedded endpoint: `mathcad_launch` (Mathcad is already
-running — the endpoint lives inside it), `mathcad_kill` (use `mathcad_quit`,
-which closes worksheets and posts `WM_CLOSE` to the main window),
+running — the endpoint lives inside it), `mathcad_kill` (use `mathcad_quit`),
 `mathcad_subscribe_events`/`mathcad_events_poll` (COM event sinks stay in the
 standalone server), and the direct `.mcdx` package reader
-(`mathcad_mcdx_info`/`mathcad_mcdx_regions`/`mathcad_mcdx_results`). Those
-remain available from the standalone stdio server, which is now optional for
-the normal running-app tool set.
+(`mathcad_mcdx_info`/`mathcad_mcdx_regions`/`mathcad_mcdx_results`), which
+lives in the separate stdio server.
 
 Log lines use the `mcp` category (`module init`, `shell ready`,
 `listening on 127.0.0.1:<port>`, bind retry, timeouts, request failures).

@@ -290,13 +290,14 @@ response. `initialize` reports `serverInfo.name = "mathcad-mcp-embedded"`,
 and bad `tools/call` params (unknown tool, non-object `arguments`, bad types)
 `-32602`.
 
-**34 tools**, all flat JSON results, matching the standalone server's shapes:
+**39 tools**, all flat JSON results, matching the standalone server's shapes:
 
 | group | tools |
 | --- | --- |
 | status / window | `mathcad_status`, `mathcad_visible`, `mathcad_active_worksheet`, `mathcad_quit` |
 | open / close | `mathcad_open`, `mathcad_open_ex`, `mathcad_workspace_create`, `mathcad_list_worksheets`, `mathcad_activate`, `mathcad_close`, `mathcad_close_all`, `mathcad_save`, `mathcad_save_as` |
 | calculation | `mathcad_recalculate`, `mathcad_pause`, `mathcad_resume`, `mathcad_set_title`, `mathcad_set_calculation_timeout` |
+| authoring | `mathcad_define`, `mathcad_evaluate`, `mathcad_insert_text`, `mathcad_list_regions`, `mathcad_evaluate_expression` |
 | aliases | `mathcad_inputs`, `mathcad_outputs` |
 | values | `mathcad_set_value`, `mathcad_get_value`, `mathcad_get_value_as`, `mathcad_get_input_value`, `mathcad_set_string`, `mathcad_get_string`, `mathcad_set_sexpr`, `mathcad_get_sexpr`, `mathcad_set_matrix`, `mathcad_get_matrix`, `mathcad_get_input_matrix`, `mathcad_get_matrix_as`, `mathcad_set_values` |
 | help | `mathcad_help` (one-call cheat sheet) |
@@ -315,10 +316,37 @@ the payload says `ok:false` or carries an `error` field (or nonzero
 `error_code`). `mathcad_quit` skips both `WM_CLOSE` and the fallback kill when
 any worksheet failed to close or a save prompt may still be open.
 
-Typical agent flow: `mathcad_workspace_create` -> `mathcad_set_value` /
-`mathcad_set_values` -> `mathcad_recalculate` -> `mathcad_get_value` ->
-`mathcad_save` -> `mathcad_close`. Alias-based value tools need Input/Output
-Control regions in the worksheet.
+Typical agent flow: `mathcad_workspace_create` -> `mathcad_define` (variables
+and functions) -> `mathcad_evaluate` -> `mathcad_list_regions` ->
+`mathcad_save` -> `mathcad_close`. `mathcad_evaluate_expression` is the
+one-shot form: it opens a scratch worksheet, defines the supplied variables,
+evaluates the expression, recalculates, reads the result and closes the scratch
+sheet with discard. Alias-based value tools need Input/Output Control regions in
+the worksheet; discover aliases with `mathcad_inputs` / `mathcad_outputs`.
+
+Authoring is **live**: `mathcad_define`, `mathcad_evaluate`,
+`mathcad_insert_text` and `mathcad_evaluate_expression` run on the WPF
+dispatcher against the open `EngineeringDocument` and use its own
+`WorksheetViewModel` (`CreateNewEquation`, `CreateTextboxControl`,
+`CreateTextBlockControl`) and calculation engine (`Recalculate` /
+`WaitForCalculation`). Regions appear immediately in the UI, mark the worksheet
+modified, and results are read from the live `EquationControl.EngineResult` /
+`Error*` state. The `.mcdx` package is never rewritten, so human and agent edits
+coexist in the same sheet; `mathcad_list_regions` reads the live
+`WorksheetItems` collection plus `EngineResult` for each region.
+
+Expression syntax is Mathcad Prime text translated to the equation editor's
+S-expression form: numbers (including scientific notation), Unicode/ASCII
+identifiers, `+ - * / ^`, unary minus, parentheses, implicit multiplication,
+`sqrt`, `abs`, function calls (`sin`, `cos`, `tan`, `exp`, `ln`, `log`, ...,
+and user-defined functions), comparisons and logical operators; `pi` maps to
+`π`. `mathcad_define` accepts a function signature as `name` (`f(x)` or
+`f(x, y)`). `units` on `mathcad_define` multiplies the expression by a Mathcad
+unit expression (e.g. `m/s`, `mol/L`); `units` on `mathcad_evaluate` /
+`mathcad_evaluate_expression` sets the result scaling/unit override (e.g.
+`km/hr`). Note Mathcad's `log(x)` is base-10; use `ln(x)` for natural logarithm.
+`mathcad_get_sexpr` reads `OutputGetValue(alias).StringResult`; missing aliases
+return an error in both `mathcad_get_string` and `mathcad_get_sexpr`.
 
 Client config (remote HTTP MCP, opencode form; adapt the wrapper for other
 clients — the URL is the whole endpoint):
@@ -337,9 +365,10 @@ marshals to the WPF dispatcher through `MathcadPrimeComServerManager`'s
 Not contained in the embedded endpoint: `mathcad_launch` (Mathcad is already
 running — the endpoint lives inside it), `mathcad_kill` (use `mathcad_quit`),
 `mathcad_subscribe_events`/`mathcad_events_poll` (COM event sinks stay in the
-standalone server), and the direct `.mcdx` package reader
+standalone server), and the direct on-disk `.mcdx` package reader
 (`mathcad_mcdx_info`/`mathcad_mcdx_regions`/`mathcad_mcdx_results`), which
-lives in the separate stdio server.
+lives in the separate stdio server. The embedded `mathcad_list_regions` reads
+the live open document instead of the package on disk.
 
 Log lines use the `mcp` category (`module init`, `shell ready`,
 `listening on 127.0.0.1:<port>`, bind retry, timeouts, request failures).

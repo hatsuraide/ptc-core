@@ -174,6 +174,21 @@ internal static class McpTools
 		("mathcad_set_values",
 		 "Batch-set input controls by alias (real/string/sexpr/matrix), timeout_seconds default 10; returns per-item codes.",
 		 WsSchema("\"items\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"alias\":{\"type\":\"string\"},\"type\":{\"type\":\"string\",\"enum\":[\"real\",\"string\",\"sexpr\",\"matrix\"]},\"value\":{},\"units\":{\"type\":\"string\"}},\"required\":[\"alias\",\"type\",\"value\"]}},\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"seconds passed to SetValues (default 10; -1 waits indefinitely)\"}", "items")),
+		("mathcad_define",
+		 "Insert a live definition region name := expression (name may be f(x)) into the worksheet; returns {ok, name, region}.",
+		 WsSchema("\"name\":{\"type\":\"string\"},\"expression\":{\"type\":\"string\"},\"units\":{\"type\":\"string\",\"description\":\"optional unit expression multiplied into the definition\"}", "name,expression")),
+		("mathcad_evaluate",
+		 "Insert a live evaluation region, recalculate and return {ok, value, units, error?} from the evaluated expression.",
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"units\":{\"type\":\"string\",\"description\":\"optional result units\"}", "expression")),
+		("mathcad_insert_text",
+		 "Insert a live text region (style textbox default, or block/paragraph); returns {ok, region, text}.",
+		 WsSchema("\"text\":{\"type\":\"string\"},\"style\":{\"type\":\"string\",\"enum\":[\"textbox\",\"block\",\"paragraph\"]}", "text")),
+		("mathcad_list_regions",
+		 "List live regions of the active worksheet with type, expression text and computed result values.",
+		 WsSchema()),
+		("mathcad_evaluate_expression",
+		 "One-shot scratch worksheet: defines variables, evaluates expression, returns {ok, value, units}; scratch is discarded.",
+		 """{"type":"object","properties":{"expression":{"type":"string"},"variables":{"type":"object","description":"map of variable name to number or expression string"},"units":{"type":"string","description":"optional result units"}},"required":["expression"]}"""),
 		("mathcad_quit",
 		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
 		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
@@ -372,7 +387,28 @@ internal static class McpTools
 		{
 			object ws = WorksheetAt(args);
 			string alias = RequiredStr(args, "alias");
-			string value = Convert.ToString(McpReflect.Invoke(ws, "OutputGetStringValue", alias)) ?? "";
+			object result = McpReflect.Invoke(ws, "OutputGetValue", alias);
+			if (result == null)
+			{
+				return Json(new JsonObject { ["error"] = "no result (null)" });
+			}
+			if (TryInt(result, "ErrorCode", out int errorCode) && errorCode != 0)
+			{
+				return Json(new JsonObject
+				{
+					["error"] = "alias '" + alias + "' not found or not an output control",
+					["error_code"] = errorCode
+				});
+			}
+			string value = "";
+			if (SafeGet(result, "StringResult", out object stringResult) && stringResult is string text)
+			{
+				value = text;
+			}
+			else
+			{
+				value = Convert.ToString(McpReflect.Invoke(ws, "OutputGetStringValue", alias)) ?? "";
+			}
 			return Json(new JsonObject { ["value"] = value });
 		}
 		case "mathcad_set_sexpr":
@@ -387,8 +423,24 @@ internal static class McpTools
 		{
 			object ws = WorksheetAt(args);
 			string alias = RequiredStr(args, "alias");
-			string value = Convert.ToString(McpReflect.Invoke(ws, "OutputGetSExprValue", alias)) ?? "";
-			return Json(new JsonObject { ["value"] = value });
+			object result = McpReflect.Invoke(ws, "OutputGetValue", alias);
+			if (result == null)
+			{
+				return Json(new JsonObject { ["error"] = "no result (null)" });
+			}
+			if (TryInt(result, "ErrorCode", out int errorCode) && errorCode != 0)
+			{
+				return Json(new JsonObject
+				{
+					["error"] = "alias '" + alias + "' not found or not an output control",
+					["error_code"] = errorCode
+				});
+			}
+			if (SafeGet(result, "StringResult", out object stringResult) && stringResult is string text)
+			{
+				return Json(new JsonObject { ["value"] = text });
+			}
+			return Json(new JsonObject { ["error"] = "alias '" + alias + "' has no string or S-expression result" });
 		}
 		case "mathcad_set_matrix":
 			return Json(SetMatrix(args));
@@ -418,6 +470,45 @@ internal static class McpTools
 		}
 		case "mathcad_set_values":
 			return Json(SetValues(args));
+		case "mathcad_define":
+		{
+			object ws = WorksheetAt(args);
+			string defName = RequiredStr(args, "name");
+			string expression = RequiredStr(args, "expression");
+			string units = StrArg(args, "units");
+			return Json(McpLive.Define(ws, defName, expression, units));
+		}
+		case "mathcad_evaluate":
+		{
+			object ws = WorksheetAt(args);
+			string expression = RequiredStr(args, "expression");
+			string units = StrArg(args, "units");
+			return Json(McpLive.Evaluate(ws, expression, units));
+		}
+		case "mathcad_insert_text":
+		{
+			object ws = WorksheetAt(args);
+			string text = RequiredStr(args, "text");
+			string style = StrArg(args, "style");
+			return Json(McpLive.InsertText(ws, text, style));
+		}
+		case "mathcad_list_regions":
+			return Json(McpLive.ListRegions(WorksheetAt(args)));
+		case "mathcad_evaluate_expression":
+		{
+			string expression = RequiredStr(args, "expression");
+			string units = StrArg(args, "units");
+			JsonObject variables = null;
+			if (args.TryGetPropertyValue("variables", out JsonNode variablesNode) && variablesNode != null)
+			{
+				if (variablesNode is not JsonObject varsObject)
+				{
+					throw new McpToolException("variables must be an object");
+				}
+				variables = varsObject;
+			}
+			return Json(McpLive.EvaluateExpression(App(), expression, variables, units));
+		}
 		case "mathcad_quit":
 			return Json(Quit(args));
 		case "mathcad_workspace_create":
@@ -1353,12 +1444,17 @@ internal static class McpTools
 		"mathcad_close_all and mathcad_quit also default to save:\"discard\".\n" +
 		"recalculate after edits: mathcad_recalculate; pause/resume with mathcad_pause / mathcad_resume.\n" +
 		"mathcad_status and mathcad_list_worksheets show which worksheet is active.\n" +
+		"authoring: mathcad_define {name, expression, units?} inserts a live definition name := expression (name may be f(x)).\n" +
+		"mathcad_evaluate {expression, units?} inserts an evaluation, recalculates and returns {ok, value, units, error?}.\n" +
+		"mathcad_insert_text {text, style?} inserts text; mathcad_list_regions lists live regions with expressions and results.\n" +
+		"one-shot: mathcad_evaluate_expression {expression, variables?, units?} defines variables in a scratch worksheet, evaluates, returns {ok, value, units}, and discards the scratch.\n" +
+		"Expressions use Mathcad Prime syntax: + - * / ^, parentheses, unary minus, sqrt, abs, sin, cos, tan, exp, ln, log, pi, comparisons and function calls.\n" +
 		"values: mathcad_set_value, mathcad_set_string, mathcad_set_sexpr, mathcad_set_matrix, mathcad_set_values.\n" +
 		"reads: mathcad_get_value, mathcad_get_value_as, mathcad_get_string, mathcad_get_sexpr, mathcad_get_matrix.\n" +
 		"alias-based value tools need Input Control / Output Control regions in the worksheet; discover aliases with mathcad_inputs / mathcad_outputs.\n" +
 		"Linux paths like /tmp/x.mcdx map to Z:\\tmp\\x.mcdx automatically.\n" +
-		"Typical flow: workspace_create -> set values -> recalculate -> get outputs -> save -> close.\n" +
-		"Reading .mcdx packages directly (regions/results) lives in the separate stdio server, not here.\n" +
+		"Typical flow: workspace_create -> mathcad_define (variables) -> mathcad_evaluate -> mathcad_list_regions -> save -> close.\n" +
+		"Reading .mcdx packages on disk is not part of this server; mathcad_list_regions reads the live open sheet.\n" +
 		"Errors come back with isError=true and a JSON payload with ok:false or error.";
 
 	private static JsonObject WorkspaceCreate(JsonObject args)

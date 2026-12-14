@@ -96,6 +96,9 @@ internal static class Program
             var name = reader.GetString(td.Name);
             if (name == "<Module>" || name.StartsWith('<') || name.Contains("DisplayClass"))
                 continue;
+            // Emitted by the WPF markup compiler as needed; carries no API.
+            if (name == "GeneratedInternalTypeHelper")
+                continue;
             var ns = reader.GetString(td.Namespace);
             var full = (ns.Length == 0 ? "" : ns + ".") + name;
 

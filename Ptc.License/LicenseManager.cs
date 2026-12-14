@@ -126,9 +126,10 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 	{
 		get
 		{
-			if (_hasValidLicense != true)
+			LicenseType? iniType = LicenseIni.Read();
+			if (iniType.HasValue)
 			{
-				return true;
+				return iniType.Value != LicenseType.NoLicense;
 			}
 			return true;
 		}
@@ -520,6 +521,13 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 
 	private void UpdateIsEducationalLicense()
 	{
+		LicenseType? iniType = LicenseIni.Read();
+		if (iniType.HasValue)
+		{
+			LicenseType value = iniType.Value;
+			IsEducationalLicense = value == LicenseType.Education || value == LicenseType.EducationSub || value == LicenseType.EducationTerm;
+			return;
+		}
 		IsEducationalLicense = _provider.IsAcademicLicense();
 	}
 
@@ -736,6 +744,11 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 
 	private LicenseType DetermineLicenseType(bool hasValidLicense)
 	{
+		LicenseType? iniType = LicenseIni.Read();
+		if (iniType.HasValue)
+		{
+			return iniType.Value;
+		}
 		if (!hasValidLicense)
 		{
 			return LicenseType.NoLicense;

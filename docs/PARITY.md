@@ -27,12 +27,15 @@ member signature (fields, methods with fully decoded parameter and return
 types, properties, events) and diffs the two assemblies:
 
 ```
-9127 expected members, 9127 rebuilt, 0 missing, 0 added
+9127 expected members, 9130 rebuilt, 0 missing, 3 added
 ```
 
-Identical surfaces in both `Debug` and `Release`: every type, field, method
-(with decoded parameter and return types), property and event the shipped
-assembly exposes is present in the rebuild, and the rebuild adds nothing.
+Every type, field, method (with decoded parameter and return types), property
+and event the shipped assembly exposes is present in the rebuild. The 3 added
+members are `Ptc.License.LicenseIni` (type, `FileName`, `Read()`) — the
+internal `license.ini` reader added on top of the stock rebuild.
+`XamlGeneratedNamespace.GeneratedInternalTypeHelper`, which the WPF markup
+compiler emits as needed, is filtered out by the tool as a compiler artefact.
 
 ## Type list
 

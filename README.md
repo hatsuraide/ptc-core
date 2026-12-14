@@ -89,26 +89,50 @@ markup compiler emits for every XAML assembly. Details in `docs/PARITY.md`.
 
 ## Local patches
 
+### License selection — `license.ini`
+
 `Ptc.License/LicenseManager.cs` carries the licensing edits recovered from the
-patched `mathcad11/Ptc.Core.dll` (11.0.0.0), ported onto the 12.0.0.1 source:
+patched `mathcad11/Ptc.Core.dll` (11.0.0.0), ported onto the 12.0.0.1 source,
+and the reported license type now comes from a file instead of being hardcoded:
 
 | member | stock 12.0.0.1 | this tree |
 | --- | --- | --- |
-| `HasValidLicense` get | `return _hasValidLicense == true` | always `true` |
+| `HasValidLicense` get | `return _hasValidLicense == true` | `true`, or `false` when `license.ini` says `NoLicense` |
 | `HasValidLicense` set | stores `value` | forces `_hasValidLicense = true` |
 | `IsValidLicense()` | returns `_provider.HasLicense(...)` | a `false` result is turned into `true` |
-| `DetermineLicenseType()` | goes straight to `_provider` | `_provider == null` returns `LicenseType.Commercial` |
+| `DetermineLicenseType()` | goes straight to `_provider` | `license.ini` `type=`, else `Commercial` |
+| `UpdateIsEducationalLicense()` | `_provider.IsAcademicLicense()` | true for `Education*` types from `license.ini` |
 
-The exception path in `IsValidLicense()` still returns `false` (same as the 11
-build). No other edit turned up in the 11 binary: the rest of the license code
-(`Ptc.Encryptor`, `Ptc.License.LicenseSource`, `Ptc.License.LicenseConfigProvider`,
-`Ptc.License.ProductCode`) and `Ptc.Services.FunctionalityService` match 12
-line for line apart from compiler/version style, and a scan for the same
-forced-true pattern across all 623 files found nothing else.
+`Ptc.License/LicenseIni.cs` (new, internal) reads the file. Lookup order —
+first file that exists wins:
+
+1. `AppContext.BaseDirectory` (the directory `MathcadPrime.exe` runs from)
+2. the directory `Ptc.Core.dll` sits in
+3. the current working directory
+
+Format (`license.ini.example` in the repo root):
+
+```ini
+# lines starting with # or ; are comments; sections like [license] are ignored
+type = Commercial
+```
+
+`type` accepts any `LicenseType` name, case-insensitive:
+`NoLicense`, `Trial`, `Education`, `EducationSub`, `EducationTerm`,
+`Commercial`, `CommercialSub`, `CommercialTerm`. `NoLicense` also flips
+`HasValidLicense` to false. Missing file, missing `type=` line, or an
+unrecognised value → `Commercial`, which is what the hardcoded bypass did.
+
+To change it while Mathcad is closed: drop `license.ini` next to
+`MathcadPrime.exe`. To pick it up without restarting, call
+`LicenseManager.Instance.ReapplyLicense()` (or use the in-app license refresh,
+which re-reads it on every `UpdateLicenseStatus`).
+
+### Stock baseline
 
 Tag `stock-12.0.0.1` is the unmodified rebuild; `git diff stock-12.0.0.1` shows
-exactly the license delta. `tools/regen.sh` restores the stock source, so
-cherry-pick the patch commit again after regenerating.
+the license delta on its own. `tools/regen.sh` restores the stock source, so
+cherry-pick the patch commits again after regenerating.
 
 ## Notes
 

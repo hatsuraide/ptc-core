@@ -87,6 +87,29 @@ Last run against the shipped DLL: **9127 expected members, 0 missing**, and 7
 added — `XamlGeneratedNamespace.GeneratedInternalTypeHelper`, which the WPF
 markup compiler emits for every XAML assembly. Details in `docs/PARITY.md`.
 
+## Local patches
+
+`Ptc.License/LicenseManager.cs` carries the licensing edits recovered from the
+patched `mathcad11/Ptc.Core.dll` (11.0.0.0), ported onto the 12.0.0.1 source:
+
+| member | stock 12.0.0.1 | this tree |
+| --- | --- | --- |
+| `HasValidLicense` get | `return _hasValidLicense == true` | always `true` |
+| `HasValidLicense` set | stores `value` | forces `_hasValidLicense = true` |
+| `IsValidLicense()` | returns `_provider.HasLicense(...)` | a `false` result is turned into `true` |
+| `DetermineLicenseType()` | goes straight to `_provider` | `_provider == null` returns `LicenseType.Commercial` |
+
+The exception path in `IsValidLicense()` still returns `false` (same as the 11
+build). No other edit turned up in the 11 binary: the rest of the license code
+(`Ptc.Encryptor`, `Ptc.License.LicenseSource`, `Ptc.License.LicenseConfigProvider`,
+`Ptc.License.ProductCode`) and `Ptc.Services.FunctionalityService` match 12
+line for line apart from compiler/version style, and a scan for the same
+forced-true pattern across all 623 files found nothing else.
+
+Tag `stock-12.0.0.1` is the unmodified rebuild; `git diff stock-12.0.0.1` shows
+exactly the license delta. `tools/regen.sh` restores the stock source, so
+cherry-pick the patch commit again after regenerating.
+
 ## Notes
 
 * Mathcad Prime 11 shipped `Ptc.Core` 11.0.0.0 targeting .NET Framework 4.8.

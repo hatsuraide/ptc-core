@@ -126,13 +126,17 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 	{
 		get
 		{
-			return _hasValidLicense == true;
+			if (_hasValidLicense != true)
+			{
+				return true;
+			}
+			return true;
 		}
 		private set
 		{
-			if (!_hasValidLicense.HasValue || _hasValidLicense != value)
+			if (!_hasValidLicense.HasValue || _hasValidLicense != true)
 			{
-				_hasValidLicense = value;
+				_hasValidLicense = true;
 				FirePropertyChanged("HasValidLicense");
 				FireLicenseStatusChanged();
 			}
@@ -628,9 +632,14 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 	[HandleProcessCorruptedStateExceptions]
 	private bool IsValidLicense()
 	{
+		bool flag;
 		try
 		{
-			return _provider.HasLicense(_licenseSource);
+			flag = _provider.HasLicense(_licenseSource);
+			if (!flag)
+			{
+				flag = true;
+			}
 		}
 		catch (Exception ex)
 		{
@@ -638,6 +647,7 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 			OnDisplayLicenseMessage(new LicenseCbArgs(LicenseMessageName.LicenseRequestFailedE, null, null));
 			return false;
 		}
+		return flag;
 	}
 
 	private static bool IsValidFileName(string fileName)
@@ -729,6 +739,10 @@ public sealed class LicenseManager : INotifyPropertyChanged, ILicenseManager
 		if (!hasValidLicense)
 		{
 			return LicenseType.NoLicense;
+		}
+		if (_provider == null)
+		{
+			return LicenseType.Commercial;
 		}
 		bool flag = !ExpirationDate.HasValue;
 		bool flag2 = _provider.IsHomeUseLicense();

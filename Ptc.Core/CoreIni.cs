@@ -24,7 +24,9 @@ namespace Ptc.Core;
 ///              large_image = ...        optional, must exist in the app's assets
 ///              large_text = ...
 ///              socket = /run/user/1000/discord-ipc-0   optional override
-///   [debug]    log = /path/to/file    one line per event, both subsystems
+///   [wine]     pdf_patch = true      in-DLL XpsPrint/winspool patches (Wine only)
+///              pdf_dpi = 150         render DPI for the in-DLL XPS -> PDF path
+///   [debug]    log = /path/to/file    one line per event, all subsystems
 /// </summary>
 internal static class CoreIni
 {

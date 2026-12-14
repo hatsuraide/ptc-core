@@ -20,6 +20,7 @@ docs/PARITY.md                   what the rebuild was verified against
 docs/V11-VS-V12.md               API delta between Prime 11 and Prime 12
 tools/postprocess.py             decompiled-output fixups (see below)
 tools/apicheck/                  API surface diff tool
+tools/pdfharness/                functional test for the in-DLL PDF export
 tools/regen.sh                   decompile + postprocess from the shipped DLL
 ```
 
@@ -163,6 +164,46 @@ Windows environment), then `/tmp`; named pipes `\\.\pipe\discord-ipc-N` are
 tried only when not running under Wine. From inside Wine the host Discord's
 Unix socket is reachable directly — Wine forwards `AF_UNIX`.
 
+### PDF export in the DLL — `[wine]`
+
+`Ptc.Wine/XpsPdfPatch.cs` (new, internal) starts from its own
+`[ModuleInitializer]` and replaces the external `XpsPrint.dll` shim whenever
+the process is running under Wine (`ntdll!wine_get_version` resolves) and the
+ini says `[wine] pdf_patch = true` (the default):
+
+1. `LoadLibrary("XpsPrint.dll")` and a 12-byte export hot-patch
+   (`mov rax, imm64 ; jmp rax`) on `StartXpsPrintJob`, pointing at a managed
+   stdcall delegate with the native signature.
+2. The hook returns hand-built `IXpsPrintJob` / `IXpsPrintJobStream` COM
+   objects (`5ab89b06-…`, `7a77dc5f-…`): writes are captured in memory, `Close`
+   parses the XPS with WPF (`XpsDocument` → `FixedDocumentSequence` →
+   `DocumentPaginator`), renders each page with `RenderTargetBitmap` and
+   JPEG-encodes it, then writes a minimal valid PDF (one `/DCTDecode` image
+   XObject per page, page size in points) atomically to `outputFileName`.
+   Conversion runs on a dedicated STA thread, so `Close` is safe from any
+   caller thread.
+3. `winspool.drv!EnumJobsA/W` are hot-patched the same way to a stub that
+   returns `TRUE` with zero jobs, so WPF's `PrintQueue.GetPrintJobInfoCollection`
+   does not throw after the PDF is written.
+4. Errors (bad/empty output path, invalid XPS, cancelled job, timeout) still
+   set `XPS_JOB_FAILED` / `XPS_JOB_CANCELLED`, set `jobStatus` and signal the
+   completion event — the caller never hangs.
+
+```ini
+[wine]
+pdf_patch = true             ; false leaves Wine's builtin XpsPrint.dll alone
+pdf_dpi = 150                ; 48..600, default 150
+```
+
+`pdf_patch = true` makes the `XpsPrint.dll` shim and `bin/xps2pdf.py`
+unnecessary. The shim file, if still present next to `MathcadPrime.exe`, is
+what `LoadLibrary` picks up and its export is patched the same way; removing
+that file (so Wine's builtin `xpsprint.dll` is used) is the last manual step.
+`tools/pdfharness` is the functional test: it creates a sample XPS with WPF,
+loads `Ptc.Core.dll` to run the patch, calls `StartXpsPrintJob` on Wine's
+builtin `XpsPrint.dll`, writes the XPS into the returned stream and checks the
+PDF, cancelled job and corrupt-input failure path.
+
 ### Debug log — `[debug]`
 
 ```ini
@@ -170,8 +211,9 @@ Unix socket is reachable directly — Wine forwards `AF_UNIX`.
 log = /tmp/ptc-core.log
 ```
 
-One line per event from both subsystems — ini source, licence type/dates,
-Discord connect, handshake and the activity reply. Off when unset.
+One line per event from all subsystems — ini source, licence type/dates,
+Discord connect, handshake and the activity reply, and Wine patch / PDF job
+events. Off when unset.
 
 ### Stock baseline
 

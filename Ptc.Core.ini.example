@@ -46,6 +46,15 @@ state = file
 # (Unix socket on Linux/Wine, named pipe on Windows)
 # socket = /run/user/1000/discord-ipc-0
 
+[wine]
+# Wine-only patches, active only when ntdll!wine_get_version exists.
+# pdf_patch = true replaces the external XpsPrint.dll shim and its
+# winspool EnumJobs hot-patch: StartXpsPrintJob captures the XPS and converts
+# it to PDF in-process. Set false to leave Wine's XpsPrint.dll alone.
+pdf_patch = true
+# Render DPI for the in-DLL XPS -> PDF conversion (48..600).
+pdf_dpi = 150
+
 [debug]
-# Optional one-line-per-event log for the licence and Discord code.
+# Optional one-line-per-event log for the licence, Discord and Wine patches.
 # log = /tmp/ptc-core.log

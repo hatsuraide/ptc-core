@@ -73,6 +73,9 @@ those names (checked across all DLLs and EXEs in the Mathcad directory).
 
 ## Runtime check (Wine, Mathcad Prime 12.0.0.1)
 
+`$MATHCAD_HOME` here is just the directory holding the Mathcad Wine prefix and
+tooling of whichever machine ran the check.
+
 Installed into `$MATHCAD_HOME/wineprefix/.../Mathcad Prime 12.0.0.1/`
 (original kept at `$MATHCAD_HOME/backup/Ptc.Core.dll.orig-12.0.0.1`,
 md5 `2f11caf7d7cb614d028c66dc0f7df753`), launched through `bin/mathcad`:

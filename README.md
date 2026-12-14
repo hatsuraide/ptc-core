@@ -204,6 +204,45 @@ loads `Ptc.Core.dll` to run the patch, calls `StartXpsPrintJob` on Wine's
 builtin `XpsPrint.dll`, writes the XPS into the returned stream and checks the
 PDF, cancelled job and corrupt-input failure path.
 
+### Titlebar — `[wine]`
+
+`Ptc.Wine/TitlebarPatch.cs` (new, internal) starts from its own
+`[ModuleInitializer]` when the process runs under Wine
+(`ntdll!wine_get_version` resolves) and `[wine] titlebar = true` (the default).
+Mathcad's main window is a WPF `WindowStyle=None` window, so Wine maps it
+undecorated and the desktop draws no titlebar. The patch:
+
+1. waits on a background thread for the main window (`Process.MainWindowHandle`,
+   falling back to an `EnumWindows` scan for a visible top-level window of this
+   process whose title contains "Mathcad");
+2. adds `WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX |
+   WS_THICKFRAME | WS_CLIPSIBLINGS` with `GetWindowLongPtr` / `SetWindowLongPtr`
+   and calls `SetWindowPos(SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE |
+   SWP_NOZORDER | SWP_NOACTIVATE)`. The bits are already present on Mathcad's
+   main window, but WPF's custom chrome reports a client rect that covers the
+   caption, so Wine's `get_mwm_decorations` keeps `_MOTIF_WM_HINTS` decorations
+   at 0. The patch subclasses the window procedure for `WM_NCCALCSIZE` and
+   returns `DefWindowProcW` there, giving the window a real non-client area;
+   the framed `SetWindowPos` then makes Wine publish the decorations that KWin
+   draws;
+3. nudges the window down once when its top is above the caption height
+   (`SetWindowPos`, `SWP_NOSIZE | SWP_NOZORDER`), skipped when maximized;
+4. watches the style for WPF resetting it (every 2 s for the first minute, then
+   every 10 s for another two minutes, up to 10 re-applications) and re-applies
+   it, logging each reset.
+
+```ini
+[wine]
+titlebar = true              ; false leaves the window borderless
+```
+
+This replaces the KDE/KWin window rule (`kwinrulesrc` group
+`mathcad-prime-12-wine-frame`) and the `_window_fix` helper in the launcher,
+including its `xdotool` nudge — both are superseded. The KWin rule must be
+removed (or disabled) when `titlebar = true`, otherwise KWin wraps the frame
+the DLL already requested and the window gets a double titlebar. With the rule
+off, `titlebar = false` gives the plain borderless Wine window.
+
 ### Debug log — `[debug]`
 
 ```ini

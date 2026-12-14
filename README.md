@@ -12,7 +12,7 @@ What this build adds, all configured from one `Ptc.Core.ini`:
 
 * **`[license]`** — rolling licence forcing; no provider call, dates reset daily.
 * **`[discord]`** — Discord Rich Presence with reconnect/backoff and a live worksheet-name state.
-* **`[wine] pdf_patch`** — in-DLL XPS → PDF export (no external shim or helper binary).
+* **`[wine] pdf_patch`** — in-DLL XPS → PDF export (no replacement DLL, no helper binary).
 * **`[wine] titlebar`** — real caption/frame on the WPF main window (no window-manager rules).
 * **`[mcp]`** — an HTTP MCP endpoint served from inside Mathcad's process (no separate stdio server).
 

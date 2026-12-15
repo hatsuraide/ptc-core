@@ -1909,9 +1909,11 @@ internal static class McpTools
 	{
 		["mathcad_workspace_create"] = new[] { "returns: {index, name, fullName, title, active}", "best first call: creates, saves (when path given) and titles a new worksheet; the title is live-only (Mathcad does not store it in the .mcdx)" },
 		["mathcad_open"] = new[] { "returns: worksheet info {index, name, title, fullName, modified, readOnly, active}",
-			"the opened worksheet is activated; active is read from Application.ActiveWorksheet (matches list_worksheets)" },
+			"the opened worksheet is activated; active is read from Application.ActiveWorksheet (matches list_worksheets)",
+			"reopened worksheets report title \"\": Mathcad does not store the title in the .mcdx (title is live-only, same as save_as/workspace_create)" },
 		["mathcad_open_ex"] = new[] { "returns: worksheet info {index, name, title, fullName, modified, readOnly, active, optionResults?}",
-			"the opened worksheet is activated; active is read from Application.ActiveWorksheet (matches list_worksheets)" },
+			"the opened worksheet is activated; active is read from Application.ActiveWorksheet (matches list_worksheets)",
+			"reopened worksheets report title \"\": Mathcad does not store the title in the .mcdx (title is live-only, same as save_as/workspace_create)" },
 		["mathcad_save_as"] = new[] { "returns: {ok, path, title?, active}",
 			"active is read from Application.ActiveWorksheet (same rule as open/workspace_create/list_worksheets)",
 			"the live title is re-applied after SaveAs if Mathcad changed it; Mathcad does not store the title in the .mcdx (a reopened file reports title \"\")" },
@@ -1951,7 +1953,7 @@ internal static class McpTools
 		{
 			"returns: {ok, deleted (0-based index of the removed region), count, warnings?}",
 			"pass one selector; zero or several name/content matches is an error; the sheet is recalculated afterwards",
-			"errors carry a hint: name not found lists the defined names; ambiguous name/content adds candidates [0-based indices] (retry with index)",
+			"errors carry a hint: name not found lists the defined names; content not found notes reopened sheets may re-canonicalize content (e.g. 1.8E-05 -> 1.8 * 10 ^ -5); ambiguous name/content adds candidates [0-based indices] (retry with index)",
 			"warnings name regions still referencing a deleted definition; mathcad_list_regions then shows them with status:\"error\"",
 			"  e.g. \"deleted definition 'C' (was region 0); still referenced by region(s) 1 (indices after this deletion)\""
 		},

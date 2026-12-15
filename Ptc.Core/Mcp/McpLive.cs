@@ -806,7 +806,7 @@ internal static class McpLive
 				{
 					string hint = byName
 						? DefinedNamesHint(ctx)
-						: "content must equal the trimmed exact content shown by mathcad_list_regions";
+						: "content must equal the trimmed exact content shown by mathcad_list_regions (reopened sheets may re-canonicalize, e.g. 1.8E-05 -> 1.8 * 10 ^ -5)";
 					throw new McpToolException("no region matches " + label + " '" + key + "'", new JsonObject
 					{
 						["hint"] = hint
@@ -1075,7 +1075,20 @@ internal static class McpLive
 								region["resultText"] = symText;
 								if (!region.ContainsKey("value"))
 								{
-									region["value"] = symText;
+									// Same numeric rule as mathcad_symbolic: a finite number becomes a JSON number.
+									string trimmedSym = symText.Trim();
+									if (trimmedSym.Length >= 2 && trimmedSym[0] == '(' && trimmedSym[trimmedSym.Length - 1] == ')')
+									{
+										trimmedSym = trimmedSym.Substring(1, trimmedSym.Length - 2).Trim();
+									}
+									if (double.TryParse(trimmedSym, NumberStyles.Float, CultureInfo.InvariantCulture, out double symNumeric) && double.IsFinite(symNumeric))
+									{
+										region["value"] = SnapNearInteger(symNumeric);
+									}
+									else
+									{
+										region["value"] = symText;
+									}
 								}
 							}
 						}

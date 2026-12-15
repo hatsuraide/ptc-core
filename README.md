@@ -290,18 +290,18 @@ response. `initialize` reports `serverInfo.name = "mathcad-mcp-embedded"`,
 and bad `tools/call` params (unknown tool, non-object `arguments`, bad types)
 `-32602`.
 
-**49 tools**, all flat JSON results, matching the standalone server's shapes (plus the live construct / solve-block tools below):
+**50 tools**, all flat JSON results, matching the standalone server's shapes (plus the live construct / solve-block tools below):
 
 | group | tools |
 | --- | --- |
 | status / window | `mathcad_status`, `mathcad_visible`, `mathcad_active_worksheet`, `mathcad_quit` |
 | open / close | `mathcad_open`, `mathcad_open_ex`, `mathcad_workspace_create`, `mathcad_list_worksheets`, `mathcad_activate`, `mathcad_close`, `mathcad_close_all`, `mathcad_save`, `mathcad_save_as` |
 | calculation | `mathcad_recalculate`, `mathcad_pause`, `mathcad_resume`, `mathcad_set_title`, `mathcad_set_calculation_timeout` |
-| authoring | `mathcad_define`, `mathcad_evaluate`, `mathcad_insert_text`, `mathcad_list_regions`, `mathcad_evaluate_expression` |
+| authoring | `mathcad_define`, `mathcad_evaluate`, `mathcad_insert_text`, `mathcad_list_regions`, `mathcad_delete_region`, `mathcad_evaluate_expression` |
 | constructs | `mathcad_define_matrix`, `mathcad_define_range`, `mathcad_insert_derivative`, `mathcad_insert_integral`, `mathcad_insert_sum`, `mathcad_insert_product`, `mathcad_insert_limit`, `mathcad_symbolic`, `mathcad_insert_raw`, `mathcad_solve_block` |
 | aliases | `mathcad_inputs`, `mathcad_outputs` |
 | values | `mathcad_set_value`, `mathcad_get_value`, `mathcad_get_value_as`, `mathcad_get_input_value`, `mathcad_set_string`, `mathcad_get_string`, `mathcad_set_sexpr`, `mathcad_get_sexpr`, `mathcad_set_matrix`, `mathcad_get_matrix`, `mathcad_get_input_matrix`, `mathcad_get_matrix_as`, `mathcad_set_values` |
-| help | `mathcad_help` (one-call cheat sheet) |
+| help | `mathcad_help` (compact index; `{tool}` gives one tool's args + return fields) |
 
 `mathcad_workspace_create {path?, title?}` creates a new worksheet, saves it
 to `path` when given (Linux paths map to `Z:\...`), sets the title (default:
@@ -312,9 +312,12 @@ if nothing is active the tool returns a clear error. `index` is 0-based.
 `mathcad_close`, `mathcad_close_all` and `mathcad_quit` default to
 `save:"discard"`. Listings and `mathcad_status` carry an `active` boolean per
 worksheet. Tool calls are serialized; a call runs on a worker with a 15 s
-timeout (a timeout reports "outcome unknown"), and `isError` is true whenever
-the payload says `ok:false` or carries an `error` field (or nonzero
-`error_code`). `mathcad_quit` skips both `WM_CLOSE` and the fallback kill when
+timeout (a timeout reports "outcome unknown"). Failed tool calls return a
+structured JSON payload with `ok:false` and `error` as a normal result
+(`isError:false`, so scripts can keep going and read `hint`, `conflicts`,
+`rolledBack`, …); the MCP `isError` flag is reserved for timeouts and
+unexpected host exceptions. Bad protocol input (unknown tool, non-object
+`arguments`) stays a JSON-RPC `-32602` error. `mathcad_quit` skips both `WM_CLOSE` and the fallback kill when
 any worksheet failed to close or a save prompt may still be open.
 
 Typical agent flow: `mathcad_workspace_create` -> `mathcad_define` (variables
@@ -366,7 +369,7 @@ specific fields where useful.
 | `mathcad_insert_limit` | `expression`, `variable`, `approach`, `side?` | `(@SYM_EVAL (@LIMIT var approach side body))`; `side` is `two` (default, `@TWO_SIDED`), `left`/`-` (`@LEFT_HAND`) or `right`/`+` (`@RIGHT_HAND`). Prime only evaluates limits symbolically, so this is a symbolic region and returns `value` (numeric when the rendered result parses as a number) plus `resultText`. |
 | `mathcad_symbolic` | `expression`, `keywords?` | `(@SYM_EVAL body (@KW_STACK kw1 kw2 ...))`; keywords are bare identifier atoms (`expand`, `factor`, `simplify`, `solve`, ...) — the equation editor labels them `KEYWORD`; an explicit `(@LABEL KEYWORD ...)` node is rejected by the symbolic engine. Returns `{ok, region, value, resultText, units, content}` where `resultText` is the rendered third child of the read-back `@SYM_EVAL` s-expression (Prime's `EngineResult.ResultXml` is a placeholder for symbolic regions). `value` is numeric when the text parses as a number, otherwise the symbolic text. |
 | `mathcad_insert_raw` | `sexpr` | Inserts any balanced equation-editor s-expression (the escape hatch for programs, control flow, plots, indexed access, `@DET`, `@ASSIGN`, `@FOR`, `@WHILE`, `@IF`, `@BODY`, `@BREAK`, `@CONTINUE`, `@RETURN`, `@TRY`, etc.). Returns `{ok, region, sexpr, content, value?, units?, error?}`. |
-| `mathcad_solve_block` | `guesses` (object), `constraints` (array of relation strings), `find` (array of variable names) | Creates a solve block and returns `{ok, values: {x: 6, y: 4}, value: [[6],[4]], resultText: "6, 4"}`. Constraints are infix relations parsed by the same expression grammar (`x + y = 10` -> `(@EQ (+ x y) 10)`; also `!=`, `<`, `>`, `<=`, `>=`). |
+| `mathcad_solve_block` | `guesses` (object), `constraints` (array of relation strings), `find` (array of variable names), `bind?`, `on_conflict?`, `post?`, `post_insert?` | Creates a solve block and returns `{ok, values: {x: 6, y: 4}, value: [[6],[4]], resultText: "6, 4", region, bound, skippedBindings?, post?, warnings?}`. Constraints are infix relations parsed by the same expression grammar (`x + y = 10` -> `(@EQ (+ x y) 10)`; also `!=`, `<`, `>`, `<=`, `>=`). `bind` (default true) defines each solved find variable as `name := value` on the sheet and reports `bound`/`skippedBindings`; `on_conflict` is `"error"` (default: fail before creating anything if a guess/find name is already defined) or `"skip"` (bind the rest, warn when `post` uses a skipped name, mark `usedSkippedBindings`); `post` evaluates expressions after binding; `post_insert:false` removes the temporary post regions (`region:-1, removed:true`). A positive guess converging negative adds a `warnings` entry suggesting a positivity constraint. |
 
 Solve block sequence used inside `McpLive.SolveBlock`: create the block with
 `WorksheetViewModel.CreateSolveBlockControl()` (it becomes the active item),
@@ -384,7 +387,7 @@ regions land on the worksheet, not inside the block.
 
 **Malformed input behaviour.** Every named tool parses and validates its
 arguments before touching the worksheet (`InvalidSExpression` / parser errors
-throw `McpToolException` -> `isError:true` with a readable message).
+come back as `{ok:false, error}` JSON with `isError:false`).
 `mathcad_insert_raw` checks balanced parentheses and strings before insertion,
 then reads back `EquationSExpression`; an empty/placeholder read-back, a
 Mathcad error on the new region, or placeholders introduced by implicit child
@@ -392,9 +395,13 @@ padding (e.g. `(@MATRIX 2 2 1)`) deletes the region and returns an error. All
 dispatcher callbacks catch exceptions inside the callback and rethrow on the
 MCP worker thread, so a rejected expression can never reach Mathcad's
 dispatcher unhandled-exception handler. An unsatisfiable solve block reports
-the solver error and removes the partial block; unknown identifiers, division
-by zero and similar calculation errors leave the existing error region (same
-as `mathcad_evaluate`) and leave the app usable.
+the solver error and removes the partial block; failed evaluation/derivative/
+integral/sum/limit/symbolic regions are rolled back (`region:-1,
+rolledBack:true`) and unknown identifiers get a `hint` naming the missing
+symbol; the sheet stays clean. `mathcad_list_regions` reports `status`
+("ok"/"error") per region, unpacks solve blocks (`guesses`, `constraints`,
+`solver`, `values`, `bound`, `skippedBindings`, `warnings`) and marks
+definitions bound from a broken solve block with `stale:true`.
 
 **Remaining limits.** The infix grammar covers arithmetic, comparisons, logic,
 `sqrt`, `abs`, function calls (including `det(M)` as a normal function call),

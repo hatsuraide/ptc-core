@@ -991,6 +991,9 @@ internal static class McpLive
 			List<JsonObject> solveBlocks = new List<JsonObject>();
 			// Top-level variable definition regions by defined name, used to flag values bound by a broken solve block.
 			List<(string name, JsonObject region)> definitionRegions = new List<(string name, JsonObject region)>();
+			// Every math region with its defined name (null for evaluations) and the text whose identifiers
+			// it references, used to propagate stale markers downstream of a broken solve block.
+			List<(JsonObject region, string definedName, string refText)> mathRegions = new List<(JsonObject region, string definedName, string refText)>();
 			if (SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) && itemsObj is IEnumerable items)
 			{
 				int index = 0;
@@ -1053,6 +1056,23 @@ internal static class McpLive
 							{
 							}
 						}
+						try
+						{
+							string rendered = region["content"]?.ToString() ?? "";
+							string regionDefines = null;
+							string refText = rendered;
+							if (head == ":=" || head == "@GLOBAL_DEF")
+							{
+								// A definition references only its right-hand side (H := ... must not reference H itself).
+								regionDefines = MathExpr.DefinitionName(sexpr, out _);
+								int assign = rendered.IndexOf(":=", StringComparison.Ordinal);
+								refText = assign >= 0 ? rendered.Substring(assign + 2) : "";
+							}
+							mathRegions.Add((region, regionDefines, refText));
+						}
+						catch (Exception)
+						{
+						}
 					}
 					else if (McpReflect.TryGetProperty(item, "Document", out object docObj) || McpReflect.TryGetProperty(item, "TextRange", out _))
 					{
@@ -1071,11 +1091,14 @@ internal static class McpLive
 					index++;
 				}
 			}
+			// Stale definition name -> index of the broken solve block it ultimately came from.
+			Dictionary<string, string> staleNames = new Dictionary<string, string>(StringComparer.Ordinal);
 			foreach (JsonObject solveRegion in solveBlocks)
 			{
 				AddSolveProvenance(solveRegion, definitions);
-				MarkStaleBindings(solveRegion, definitionRegions);
+				MarkStaleBindings(solveRegion, definitionRegions, staleNames);
 			}
+			PropagateStale(mathRegions, staleNames);
 			return new JsonObject
 			{
 				["count"] = regions.Count,
@@ -1342,7 +1365,8 @@ internal static class McpLive
 	/// For a solve block in error, marks top-level definitions of its unknowns (find(H, A) -> H, A)
 	/// with stale/stale_reason: their value was bound from a block that no longer solves.
 	/// </summary>
-	private static void MarkStaleBindings(JsonObject solveRegion, List<(string name, JsonObject region)> definitionRegions)
+	private static void MarkStaleBindings(JsonObject solveRegion, List<(string name, JsonObject region)> definitionRegions,
+		Dictionary<string, string> staleNames)
 	{
 		try
 		{
@@ -1368,6 +1392,54 @@ internal static class McpLive
 				{
 					region["stale"] = true;
 					region["stale_reason"] = "bound value from solve block region " + blockIndex + ", which is in error";
+					staleNames.TryAdd(name, blockIndex);
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	/// <summary>
+	/// Marks math regions downstream of stale definitions (e.g. -log(H) after H went stale) with
+	/// stale/stale_reason, matching whole identifiers via MathExpr.ExtractIdentifiers.  Transitive:
+	/// a definition that becomes stale (B := 2*H) also marks its own users.  status and any cached
+	/// value are left untouched.
+	/// </summary>
+	private static void PropagateStale(List<(JsonObject region, string definedName, string refText)> mathRegions,
+		Dictionary<string, string> staleNames)
+	{
+		try
+		{
+			if (staleNames.Count == 0 || mathRegions.Count == 0)
+			{
+				return;
+			}
+			List<List<string>> referenced = mathRegions.Select(m => MathExpr.ExtractIdentifiers(m.refText)).ToList();
+			bool changed = true;
+			while (changed)
+			{
+				changed = false;
+				for (int i = 0; i < mathRegions.Count; i++)
+				{
+					(JsonObject region, string definedName, _) = mathRegions[i];
+					if (region.ContainsKey("stale"))
+					{
+						continue;
+					}
+					string staleRef = referenced[i].FirstOrDefault(staleNames.ContainsKey);
+					if (staleRef == null)
+					{
+						continue;
+					}
+					string blockIndex = staleNames[staleRef];
+					region["stale"] = true;
+					region["stale_reason"] = "references stale definition " + staleRef + " (solve block region " + blockIndex + " is in error)";
+					if (!string.IsNullOrEmpty(definedName) && staleNames.TryAdd(definedName, blockIndex))
+					{
+						changed = true;
+					}
 				}
 			}
 		}
@@ -1865,14 +1937,18 @@ internal static class McpLive
 			List<string> conflicts = guessNames.Concat(findVars).Distinct(StringComparer.Ordinal).Where(existing.Contains).ToList();
 			if (conflicts.Count > 0 && conflictMode == "error" && bind)
 			{
-				// Nothing has been created yet; the client sees {ok:false, error, conflicts:[...]}.
+				// Nothing has been created yet; the client sees {ok:false, error, tool, conflicts:[...], hint}.
 				JsonArray conflictArray = new JsonArray();
 				foreach (string conflict in conflicts)
 				{
 					conflictArray.Add(JsonValue.Create(conflict));
 				}
 				throw new McpToolException("solve_block: variable(s) already defined on the worksheet: " + string.Join(", ", conflicts) +
-					" (pass on_conflict:\"skip\" to bind only the rest)", new JsonObject { ["conflicts"] = conflictArray });
+					" (pass on_conflict:\"skip\" to bind only the rest)", new JsonObject
+					{
+						["conflicts"] = conflictArray,
+						["hint"] = "pass on_conflict:\"skip\" to bind only the rest"
+					});
 			}
 			EnsureContentActive(ctx.ViewModel);
 			Point point = NextInsertionPoint(ctx.ViewModel);

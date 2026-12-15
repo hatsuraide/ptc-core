@@ -304,8 +304,9 @@ and bad `tools/call` params (unknown tool, non-object `arguments`, bad types)
 | help | `mathcad_help` (compact index; `{tool}` gives one tool's args + return fields) |
 
 `mathcad_workspace_create {path?, title?}` creates a new worksheet, saves it
-to `path` when given (Linux paths map to `Z:\...`), sets the title (default:
-file name without extension, else `Untitled`) and returns
+to `path` when given (Linux paths map to `Z:\...`), sets the live document
+title (default: file name without extension, else `Untitled`; Mathcad does not
+store the title in the `.mcdx`, so a reopened file reports an empty title) and returns
 `{index, name, fullName, title, active}`. Everywhere `index`/`worksheet` is
 optional the default is the **active worksheet** (`Application.ActiveWorksheet`);
 if nothing is active the tool returns a clear error. `index` is 0-based.

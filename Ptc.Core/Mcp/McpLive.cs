@@ -2151,8 +2151,7 @@ internal static class McpLive
 				{
 					conflictArray.Add(JsonValue.Create(conflict));
 				}
-				throw new McpToolException("solve_block: variable(s) already defined on the worksheet: " + string.Join(", ", conflicts) +
-					" (pass on_conflict:\"skip\" to bind only the rest)", new JsonObject
+				throw new McpToolException("solve_block: variable(s) already defined on the worksheet: " + string.Join(", ", conflicts), new JsonObject
 					{
 						["conflicts"] = conflictArray,
 						["hint"] = "pass on_conflict:\"skip\" to bind only the rest"
@@ -2231,6 +2230,13 @@ internal static class McpLive
 				{
 					throw new McpToolException("solve block returned " + flat.Count + " values for " + findVars.Count + " unknowns");
 				}
+				// Stable shape: value is always a flat array of numbers in find order (values is the name map).
+				JsonArray valueArray = new JsonArray();
+				foreach (KeyValuePair<string, double> kv in solved)
+				{
+					valueArray.Add(JsonValue.Create(kv.Value));
+				}
+				result["value"] = valueArray;
 				result["ok"] = true;
 				result["region"] = IndexOfItem(ctx.ViewModel, sb);
 				// Leave the solve block: with it active, CreateNewEquation would route into it.

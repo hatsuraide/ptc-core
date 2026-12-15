@@ -99,7 +99,7 @@ internal static class McpTools
 	private static readonly (string name, string description, string schema)[] ToolDefs =
 	{
 		("mathcad_status",
-		 "Report running state, pid, version, worksheet count and active worksheet with its active flag.",
+		 "Report running state, pid, version, worksheet count, pristine_blank and active worksheet with its active flag.",
 		 """{"type":"object","properties":{}}"""),
 		("mathcad_open",
 		 "Open a worksheet (.mcdx/.mctx), or create untitled when path omitted; returns worksheet info. Linux / maps to Z:\\.",
@@ -933,7 +933,9 @@ internal static class McpTools
 			["running"] = true,
 			["pid"] = Environment.ProcessId,
 			["version"] = version,
-			["worksheets"] = count
+			["worksheets"] = count,
+			// Same rule as close_all/quit: empty, or only pristine blank Untitled sheets.
+			["pristine_blank"] = count == 0 || RemainingArePristineBlank(app)
 		};
 		if (TryGetBool(app, "Visible", out bool visible))
 		{
@@ -1825,6 +1827,7 @@ internal static class McpTools
 		"Flow: mathcad_workspace_create -> mathcad_define -> mathcad_evaluate / mathcad_solve_block -> mathcad_list_regions -> mathcad_save -> mathcad_close.\n" +
 		"Defaults: omit index/worksheet to act on the active worksheet (index is 0-based); close/close_all/quit default to save:\"discard\".\n" +
 		"Errors: failures are normal results {ok:false, error, tool?, ...} (isError:false); isError:true only for timeouts and unexpected exceptions.\n" +
+		"After close_all, Mathcad keeps one pristine blank Untitled sheet (status shows it with pristine_blank:true); remaining:0 from close_all means no real worksheets.\n" +
 		"Expressions use Mathcad Prime syntax (+ - * / ^, sqrt, sin, ln, pi, f(x), comparisons); Linux paths /tmp/x map to Z:\\tmp\\x.\n" +
 		"Details: mathcad_help {tool:\"<name>\"} gives one tool's arguments and return fields. Tools (prefix mathcad_):\n" +
 		"  worksheets: workspace_create, open, open_ex, list_worksheets, active_worksheet, activate, save, save_as, close, close_all, quit, status, visible, set_title\n" +
@@ -1864,6 +1867,7 @@ internal static class McpTools
 			"returns: {count, regions:[{index, type, ...}]}; type math | text | solveBlock | <control type>",
 			"math: content, kind definition|evaluation, value?, units?, resultText?, error?, status ok|error",
 			"  status:\"error\" = the region has an error (e.g. undefined after a deletion); any value shown there is stale",
+			"  stale:true + stale_reason on a definition whose name is an unknown of a solve block with status:\"error\" (its bound value came from that broken block)",
 			"solveBlock: guesses, constraints, solver, values, status ok|error, error? (also set when a constraint/guess is broken)",
 			"  provenance vs top-level definitions: bound [defined with the solved value], unbound [no definition],",
 			"  skippedBindings [defined with another value] + warnings [\"solve block solved H = ... but the worksheet defines H := 0.5 (not bound)\"]",
@@ -1880,7 +1884,8 @@ internal static class McpTools
 			"returns: {ok, values, value, resultText, region, bound, skippedBindings?, post?, warnings?}",
 			"  bound {name: value} = x := value definitions inserted after the block; skippedBindings {name: reason}",
 			"  post [{expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}]; with post_insert:false items come back with region:-1 and removed:true",
-			"conflict (on_conflict \"error\"): {ok:false, error, conflicts:[...]}, nothing created; \"skip\" binds the rest and warns when post uses a skipped name"
+			"conflict (on_conflict \"error\"): {ok:false, error, conflicts:[...]}, nothing created; \"skip\" binds the rest and warns when post uses a skipped name",
+			"warnings also flag a find variable solved negative from a positive guess (add a constraint such as H > 0 for a positive root)"
 		},
 		["mathcad_set_values"] = new[] { "returns: {count, timeout_seconds, results:[per-item return codes]}" },
 		["mathcad_help"] = new[] { "returns: {help} (index) or {tool, help} (details for one tool)" }

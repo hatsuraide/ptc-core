@@ -989,6 +989,8 @@ internal static class McpLive
 			// number), used to report solve-block binding provenance after the scan.
 			Dictionary<string, List<(double? value, string text)>> definitions = new Dictionary<string, List<(double? value, string text)>>(StringComparer.Ordinal);
 			List<JsonObject> solveBlocks = new List<JsonObject>();
+			// Top-level variable definition regions by defined name, used to flag values bound by a broken solve block.
+			List<(string name, JsonObject region)> definitionRegions = new List<(string name, JsonObject region)>();
 			if (SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) && itemsObj is IEnumerable items)
 			{
 				int index = 0;
@@ -1039,6 +1041,17 @@ internal static class McpLive
 						if (head == ":=" || head == "@GLOBAL_DEF")
 						{
 							RecordDefinition(definitions, sexpr, region);
+							try
+							{
+								string definedName = MathExpr.DefinedVariableName(sexpr);
+								if (!string.IsNullOrEmpty(definedName))
+								{
+									definitionRegions.Add((definedName, region));
+								}
+							}
+							catch (Exception)
+							{
+							}
 						}
 					}
 					else if (McpReflect.TryGetProperty(item, "Document", out object docObj) || McpReflect.TryGetProperty(item, "TextRange", out _))
@@ -1061,6 +1074,7 @@ internal static class McpLive
 			foreach (JsonObject solveRegion in solveBlocks)
 			{
 				AddSolveProvenance(solveRegion, definitions);
+				MarkStaleBindings(solveRegion, definitionRegions);
 			}
 			return new JsonObject
 			{
@@ -1321,6 +1335,44 @@ internal static class McpLive
 		if (warnings.Count > 0)
 		{
 			region["warnings"] = warnings;
+		}
+	}
+
+	/// <summary>
+	/// For a solve block in error, marks top-level definitions of its unknowns (find(H, A) -> H, A)
+	/// with stale/stale_reason: their value was bound from a block that no longer solves.
+	/// </summary>
+	private static void MarkStaleBindings(JsonObject solveRegion, List<(string name, JsonObject region)> definitionRegions)
+	{
+		try
+		{
+			if (solveRegion["status"]?.ToString() != "error" || definitionRegions.Count == 0)
+			{
+				return;
+			}
+			string solverText = solveRegion["solver"]?.ToString() ?? "";
+			if (solverText.Length == 0)
+			{
+				return;
+			}
+			// Same extraction as values: the first identifier is the solver function, the rest are the unknowns.
+			HashSet<string> unknowns = new HashSet<string>(MathExpr.ExtractIdentifiers(solverText).Skip(1), StringComparer.Ordinal);
+			if (unknowns.Count == 0)
+			{
+				return;
+			}
+			string blockIndex = solveRegion["index"]?.ToString() ?? "?";
+			foreach ((string name, JsonObject region) in definitionRegions)
+			{
+				if (unknowns.Contains(name))
+				{
+					region["stale"] = true;
+					region["stale_reason"] = "bound value from solve block region " + blockIndex + ", which is in error";
+				}
+			}
+		}
+		catch (Exception)
+		{
 		}
 	}
 
@@ -1753,6 +1805,8 @@ internal static class McpLive
 		}
 		List<string> guessSexprs = new List<string>();
 		List<string> guessNames = new List<string>();
+		// Finite positive numeric guesses, to warn when the solver lands on a negative root.
+		Dictionary<string, double> positiveGuesses = new Dictionary<string, double>(StringComparer.Ordinal);
 		if (guesses == null || guesses.Count == 0)
 		{
 			throw new McpToolException("guesses must be a non-empty object of variable to value");
@@ -1767,6 +1821,10 @@ internal static class McpLive
 			string valueExpression = VariableExpression(kv.Value, name);
 			guessSexprs.Add(MathExpr.ToDefinitionSExpression(name, valueExpression, null));
 			guessNames.Add(name);
+			if (TryNumericGuess(kv.Value, out double guessNumber) && double.IsFinite(guessNumber) && guessNumber > 0)
+			{
+				positiveGuesses[name] = guessNumber;
+			}
 		}
 		if (constraints == null || constraints.Count == 0)
 		{
@@ -1902,10 +1960,12 @@ internal static class McpLive
 			}
 
 			// The solve block itself succeeded; binding / post problems are reported per item.
+			JsonArray signWarnings = NegativeRootWarnings(solved, positiveGuesses);
 			JsonObject bound = new JsonObject();
 			result["bound"] = bound;
 			if (!bind)
 			{
+				AppendWarnings(result, signWarnings);
 				return result;
 			}
 			JsonObject skipped = BindSolveResults(ctx, solved, bound);
@@ -1934,8 +1994,62 @@ internal static class McpLive
 					result["warnings"] = warnings;
 				}
 			}
+			AppendWarnings(result, signWarnings);
 			return result;
 		});
+	}
+
+	/// <summary>Numeric value of a guess given as a JSON number or a plain numeric string; false otherwise.</summary>
+	private static bool TryNumericGuess(JsonNode node, out double value)
+	{
+		value = 0;
+		if (node is not JsonValue jv)
+		{
+			return false;
+		}
+		if (jv.TryGetValue<double>(out value))
+		{
+			return true;
+		}
+		return jv.TryGetValue<string>(out string text) && text != null &&
+			double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+	}
+
+	/// <summary>
+	/// Warnings for find variables whose guess was a finite positive number but whose solved value is negative.
+	/// </summary>
+	private static JsonArray NegativeRootWarnings(List<KeyValuePair<string, double>> solved, Dictionary<string, double> positiveGuesses)
+	{
+		JsonArray warnings = new JsonArray();
+		foreach (KeyValuePair<string, double> kv in solved)
+		{
+			if (kv.Value < 0 && positiveGuesses.TryGetValue(kv.Key, out double guess))
+			{
+				warnings.Add(JsonValue.Create("solved " + kv.Key + " = " + kv.Value.ToString("R", CultureInfo.InvariantCulture) +
+					" is negative (initial guess was " + guess.ToString("R", CultureInfo.InvariantCulture) +
+					"); add a constraint such as " + kv.Key + " > 0 for a positive root"));
+			}
+		}
+		return warnings;
+	}
+
+	/// <summary>Appends extra warnings to result.warnings, creating the array when missing and keeping existing entries.</summary>
+	private static void AppendWarnings(JsonObject result, JsonArray extra)
+	{
+		if (extra == null || extra.Count == 0)
+		{
+			return;
+		}
+		if (result["warnings"] is not JsonArray warnings)
+		{
+			warnings = new JsonArray();
+			result["warnings"] = warnings;
+		}
+		foreach (JsonNode node in extra.ToList())
+		{
+			extra.Remove(node);
+			warnings.Add(node);
+		}
 	}
 
 	/// <summary>

@@ -123,7 +123,7 @@ internal static class McpTools
 		 "Bring a worksheet to the front; index/worksheet default to active. Returns {ok}.",
 		 WsSchema()),
 		("mathcad_close",
-		 "Close worksheet; index/worksheet default active, save defaults discard. Returns {ok, closed}.",
+		 "Close worksheet; index/worksheet default active, save defaults discard. Returns {ok, closed:true, closedIndex}.",
 		 WsSchema("\"save\":" + SaveSchema)),
 		("mathcad_save",
 		 "Save a worksheet in place; index/worksheet default to active. Returns {ok}.",
@@ -250,7 +250,7 @@ internal static class McpTools
 		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
 		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
 		("mathcad_workspace_create",
-		 "Create worksheet, save to path and set title (default: file name), returns {index, name, fullName, title, active}.",
+		 "Create worksheet, save to path and set title (default: file name), returns {ok, index, name, fullName, title, active}.",
 		 """{"type":"object","properties":{"path":{"type":"string","description":"optional .mcdx/.mctx path to save the new worksheet to"},"title":{"type":"string","description":"optional title; default file name without extension, else Untitled"}}}"""),
 		("mathcad_help",
 		 "No tool: compact index (workflow, defaults, error shape, tools by group). tool: that tool's args and return fields.",
@@ -430,9 +430,9 @@ internal static class McpTools
 		case "mathcad_status":
 			return Json(StatusSnapshot());
 		case "mathcad_open":
-			return Json(OpenWorksheet(StrArg(args, "path")));
+			return Json(WithOk(OpenWorksheet(StrArg(args, "path"))));
 		case "mathcad_open_ex":
-			return Json(OpenWorksheetEx(args));
+			return Json(WithOk(OpenWorksheetEx(args)));
 		case "mathcad_list_worksheets":
 			return Json(ListWorksheets());
 		case "mathcad_visible":
@@ -477,7 +477,7 @@ internal static class McpTools
 			int save = SaveOptionValue(StrArg(args, "save") ?? "discard");
 			(object ws, int index) = ResolveWorksheet(args);
 			McpReflect.Invoke(ws, "Close", save);
-			return Json(new JsonObject { ["ok"] = true, ["closed"] = index });
+			return Json(new JsonObject { ["ok"] = true, ["closed"] = true, ["closedIndex"] = index });
 		}
 		case "mathcad_save":
 		{
@@ -892,7 +892,7 @@ internal static class McpTools
 		case "mathcad_quit":
 			return Json(Quit(args));
 		case "mathcad_workspace_create":
-			return Json(WorkspaceCreate(args));
+			return Json(WithOk(WorkspaceCreate(args)));
 		case "mathcad_help":
 			return Json(Help(args));
 		default:
@@ -984,6 +984,22 @@ internal static class McpTools
 		int count = WorksheetCount(app);
 		int index = IndexOfWorksheet(app, ws, count - 1);
 		return WorksheetInfo(ws, index, active: IsActiveIndex(app, index));
+	}
+
+	/// <summary>
+	/// Returns a copy of a worksheet info object with "ok": true as its first field (uniform envelope
+	/// for workspace_create / open / open_ex); every existing field is kept in order.
+	/// </summary>
+	private static JsonObject WithOk(JsonObject info)
+	{
+		JsonObject result = new JsonObject { ["ok"] = true };
+		List<KeyValuePair<string, JsonNode>> fields = info.ToList();
+		info.Clear();
+		foreach (KeyValuePair<string, JsonNode> kv in fields)
+		{
+			result[kv.Key] = kv.Value;
+		}
+		return result;
 	}
 
 	/// <summary>True when Application.ActiveWorksheet resolves to the worksheet at index (same rule as list_worksheets).</summary>
@@ -1907,17 +1923,17 @@ internal static class McpTools
 	/// <summary>Per-tool return fields and notes for mathcad_help {tool}; arguments come from the input schema.</summary>
 	private static readonly Dictionary<string, string[]> HelpDetails = new Dictionary<string, string[]>(StringComparer.Ordinal)
 	{
-		["mathcad_workspace_create"] = new[] { "returns: {index, name, fullName, title, active}", "best first call: creates, saves (when path given) and titles a new worksheet; the title is live-only (Mathcad does not store it in the .mcdx)" },
-		["mathcad_open"] = new[] { "returns: worksheet info {index, name, title, fullName, modified, readOnly, active}",
+		["mathcad_workspace_create"] = new[] { "returns: {ok, index, name, title, fullName, modified, readOnly, active}", "best first call: creates, saves (when path given) and titles a new worksheet; the title is live-only (Mathcad does not store it in the .mcdx)" },
+		["mathcad_open"] = new[] { "returns: {ok, index, name, title, fullName, modified, readOnly, active}",
 			"the opened worksheet is activated; active is read from Application.ActiveWorksheet (matches list_worksheets)",
 			"reopened worksheets report title \"\": Mathcad does not store the title in the .mcdx (title is live-only, same as save_as/workspace_create)" },
-		["mathcad_open_ex"] = new[] { "returns: worksheet info {index, name, title, fullName, modified, readOnly, active, optionResults?}",
+		["mathcad_open_ex"] = new[] { "returns: {ok, index, name, title, fullName, modified, readOnly, active, optionResults?}",
 			"the opened worksheet is activated; active is read from Application.ActiveWorksheet (matches list_worksheets)",
 			"reopened worksheets report title \"\": Mathcad does not store the title in the .mcdx (title is live-only, same as save_as/workspace_create)" },
 		["mathcad_save_as"] = new[] { "returns: {ok, path, title?, active}",
 			"active is read from Application.ActiveWorksheet (same rule as open/workspace_create/list_worksheets)",
 			"the live title is re-applied after SaveAs if Mathcad changed it; Mathcad does not store the title in the .mcdx (a reopened file reports title \"\")" },
-		["mathcad_close"] = new[] { "returns: {ok, closed}", "save defaults to \"discard\"; pass \"save\" or \"prompt\" to keep changes" },
+		["mathcad_close"] = new[] { "returns: {ok, closed:true, closedIndex}", "closedIndex is the 0-based index the closed worksheet had", "save defaults to \"discard\"; pass \"save\" or \"prompt\" to keep changes" },
 		["mathcad_close_all"] = new[] { "returns: {ok, closed, remaining}; the blank Untitled sheet left afterwards counts as closed (pristine_blank:true)" },
 		["mathcad_quit"] = new[] { "returns: close results; never force-kills Mathcad if a close failed or is pending" },
 		["mathcad_define"] = new[] { "returns: {ok, name, region}", "name may be a function f(x); units are multiplied into the definition" },
@@ -1956,7 +1972,7 @@ internal static class McpTools
 		{
 			"returns: {ok, deleted (0-based index of the removed region), count, warnings?}",
 			"pass one selector; zero or several name/content matches is an error; the sheet is recalculated afterwards",
-			"errors carry a hint: name not found lists the defined names; content not found notes reopened sheets may re-canonicalize content (e.g. 1.8E-05 -> 1.8 * 10 ^ -5); ambiguous name/content adds candidates [0-based indices] (retry with index)",
+			"errors carry a hint: name not found lists the defined names (unknowns of a solve block in error marked \" (stale)\", e.g. \"A (stale), C\"); content not found notes reopened sheets may re-canonicalize content (e.g. 1.8E-05 -> 1.8 * 10 ^ -5); ambiguous name/content adds candidates [0-based indices] (retry with index)",
 			"warnings name regions referencing a deleted definition that are in error after the recalculation (mathcad_list_regions shows",
 			"  them with status:\"error\"); references that still evaluate (e.g. C as the built-in coulomb) are not listed; omitted when none",
 			"  e.g. \"deleted definition 'C' (was region 0); still referenced by region(s) 1 (indices after this deletion)\""

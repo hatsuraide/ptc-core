@@ -700,7 +700,48 @@ internal static class McpLive
 		}
 	}
 
-	/// <summary>Hint for a delete_region name miss: the worksheet's defined names (sorted, capped).</summary>
+	/// <summary>
+	/// Unknowns of solve blocks that are in error (same detection as MarkStaleBindings in
+	/// list_regions: status "error" + solver identifiers after the solver function).
+	/// </summary>
+	private static HashSet<string> StaleSolveUnknowns(LiveContext ctx)
+	{
+		HashSet<string> unknowns = new HashSet<string>(StringComparer.Ordinal);
+		if (!SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) || itemsObj is not IEnumerable items)
+		{
+			return unknowns;
+		}
+		int index = 0;
+		foreach (object item in items)
+		{
+			try
+			{
+				if (item != null && item.GetType().Name.Contains("SolveBlock", StringComparison.Ordinal))
+				{
+					JsonObject region = new JsonObject
+					{
+						["index"] = index
+					};
+					DescribeSolveBlock(region, item, ctx);
+					string solverText = region["status"]?.ToString() == "error" ? region["solver"]?.ToString() ?? "" : "";
+					if (solverText.Length > 0)
+					{
+						unknowns.UnionWith(MathExpr.ExtractIdentifiers(solverText).Skip(1));
+					}
+				}
+			}
+			catch (Exception)
+			{
+			}
+			index++;
+		}
+		return unknowns;
+	}
+
+	/// <summary>
+	/// Hint for a delete_region name miss: the worksheet's defined names (sorted, capped); variables
+	/// that are unknowns of a solve block in error are annotated " (stale)" as in list_regions.
+	/// </summary>
 	private static string DefinedNamesHint(LiveContext ctx)
 	{
 		const int maxNames = 20;
@@ -710,7 +751,16 @@ internal static class McpLive
 			List<string> names = variables.Union(functions).OrderBy(n => n, StringComparer.Ordinal).ToList();
 			if (names.Count > 0)
 			{
-				string list = string.Join(", ", names.Take(maxNames));
+				HashSet<string> stale = new HashSet<string>(StringComparer.Ordinal);
+				try
+				{
+					stale = StaleSolveUnknowns(ctx);
+				}
+				catch (Exception)
+				{
+				}
+				string list = string.Join(", ", names.Take(maxNames)
+					.Select(n => variables.Contains(n) && stale.Contains(n) ? n + " (stale)" : n));
 				return "defined names on this worksheet: " + list + (names.Count > maxNames ? ", ..." : "");
 			}
 		}

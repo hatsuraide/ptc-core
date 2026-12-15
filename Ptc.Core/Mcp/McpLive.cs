@@ -373,10 +373,69 @@ internal static class McpLive
 		return 28.0;
 	}
 
-	private static object InsertMathRegion(LiveContext ctx, string sexpr, string scalingSexpr)
+	/// <summary>
+	/// Insertion point for a new top-level region: the caller's explicit at (worksheet DIPs) verbatim,
+	/// otherwise the default left-column append point below the existing regions.
+	/// </summary>
+	private static Point ChooseInsertionPoint(object viewModel, Point? at)
+	{
+		return at ?? NextInsertionPoint(viewModel);
+	}
+
+	/// <summary>Reads an item's worksheet location; false when Mathcad cannot report it.</summary>
+	private static bool TryGetItemLocation(object viewModel, object item, out Point location)
+	{
+		location = default;
+		if (item == null)
+		{
+			return false;
+		}
+		try
+		{
+			object raw = McpReflect.Invoke(viewModel, "GetWorksheetSectionItemLocation", item);
+			if (raw is Point p && double.IsFinite(p.X) && double.IsFinite(p.Y))
+			{
+				location = p;
+				return true;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return false;
+	}
+
+	/// <summary>Mutable placement cursor for stacking several inserts at one explicit X (solve_block with at).</summary>
+	private sealed class PlacementCursor
+	{
+		public Point Next;
+
+		public PlacementCursor(Point start)
+		{
+			Next = start;
+		}
+	}
+
+	/// <summary>
+	/// Moves the cursor one grid step below item (at the cursor's X).  Items that are no longer on
+	/// the worksheet (rolled back / removed) leave the cursor unchanged.
+	/// </summary>
+	private static void AdvanceCursor(LiveContext ctx, PlacementCursor cursor, object item)
+	{
+		if (cursor == null || item == null || IndexOfItem(ctx.ViewModel, item) < 0)
+		{
+			return;
+		}
+		double gridStep = Math.Max(GetGridStep(ctx.ViewModel), 12.0);
+		double height = GetItemHeight(item);
+		double top = TryGetItemLocation(ctx.ViewModel, item, out Point location) ? location.Y : cursor.Next.Y;
+		cursor.Next = new Point(cursor.Next.X, Math.Max(cursor.Next.Y, top + height + gridStep));
+	}
+
+	private static object InsertMathRegion(LiveContext ctx, string sexpr, string scalingSexpr, Point? at = null)
 	{
 		EnsureContentActive(ctx.ViewModel);
-		Point point = NextInsertionPoint(ctx.ViewModel);
+		Point point = ChooseInsertionPoint(ctx.ViewModel, at);
 		McpReflect.SetProperty(ctx.ViewModel, "InsertionPoint", point);
 		object item = McpReflect.Invoke(ctx.ViewModel, "CreateNewEquation", sexpr);
 		if (item == null)
@@ -456,13 +515,13 @@ internal static class McpLive
 
 	// ------------------------------------------------------------------ mathcad_define / mathcad_evaluate
 
-	public static JsonObject Define(object realWs, string name, string expression, string units)
+	public static JsonObject Define(object realWs, string name, string expression, string units, Point? at = null)
 	{
 		string sexpr = MathExpr.ToDefinitionSExpression(name, expression, units);
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			object item = InsertMathRegion(ctx, sexpr, null);
+			object item = InsertMathRegion(ctx, sexpr, null, at);
 			RecalculateAndWait(ctx);
 			int index = IndexOfItem(ctx.ViewModel, item);
 			JsonObject result = new JsonObject
@@ -481,25 +540,25 @@ internal static class McpLive
 		});
 	}
 
-	public static JsonObject Evaluate(object realWs, string expression, string units)
+	public static JsonObject Evaluate(object realWs, string expression, string units, Point? at = null)
 	{
 		string sexpr = MathExpr.ToEvaluationSExpression(expression, units);
 		string unitSexpr = MathExpr.UnitsSExpression(units);
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return EvaluateCore(ctx, expression, sexpr, unitSexpr);
+			return EvaluateCore(ctx, expression, sexpr, unitSexpr, at);
 		});
 	}
 
-	private static JsonObject EvaluateCore(LiveContext ctx, string expression, string sexpr, string unitSexpr)
+	private static JsonObject EvaluateCore(LiveContext ctx, string expression, string sexpr, string unitSexpr, Point? at = null)
 	{
-		return EvaluateCore(ctx, expression, sexpr, unitSexpr, out object _);
+		return EvaluateCore(ctx, expression, sexpr, unitSexpr, out object _, at);
 	}
 
-	private static JsonObject EvaluateCore(LiveContext ctx, string expression, string sexpr, string unitSexpr, out object item)
+	private static JsonObject EvaluateCore(LiveContext ctx, string expression, string sexpr, string unitSexpr, out object item, Point? at = null)
 	{
-		item = InsertMathRegion(ctx, sexpr, unitSexpr);
+		item = InsertMathRegion(ctx, sexpr, unitSexpr, at);
 		JsonObject recalcFailure = RecalculateOrRollBack(ctx, item);
 		if (recalcFailure != null)
 		{
@@ -822,14 +881,14 @@ internal static class McpLive
 
 	// ------------------------------------------------------------------ mathcad_insert_text
 
-	public static JsonObject InsertText(object realWs, string text, string style)
+	public static JsonObject InsertText(object realWs, string text, string style, Point? at = null)
 	{
 		string mode = string.IsNullOrWhiteSpace(style) ? "textbox" : style.Trim().ToLowerInvariant();
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
 			EnsureContentActive(ctx.ViewModel);
-			Point point = NextInsertionPoint(ctx.ViewModel);
+			Point point = ChooseInsertionPoint(ctx.ViewModel, at);
 			McpReflect.SetProperty(ctx.ViewModel, "InsertionPoint", point);
 			object item;
 			if (mode == "block" || mode == "paragraph")
@@ -1268,6 +1327,16 @@ internal static class McpLive
 							? typeName.Substring(0, typeName.Length - 7)
 							: typeName;
 					}
+					string regionType = region["type"]?.ToString() ?? "";
+					if ((regionType == "math" || regionType == "text" || regionType == "solveBlock") &&
+						TryGetItemLocation(ctx.ViewModel, item, out Point regionLocation))
+					{
+						region["at"] = new JsonObject
+						{
+							["x"] = regionLocation.X,
+							["y"] = regionLocation.Y
+						};
+					}
 					regions.Add(region);
 					index++;
 				}
@@ -1280,12 +1349,74 @@ internal static class McpLive
 				MarkStaleBindings(solveRegion, definitionRegions, staleNames);
 			}
 			PropagateStale(mathRegions, staleNames);
-			return new JsonObject
+			JsonObject listResult = new JsonObject
 			{
 				["count"] = regions.Count,
 				["regions"] = regions
 			};
+			JsonObject layoutInfo = DescribeLayout(ctx.ViewModel);
+			if (layoutInfo != null)
+			{
+				listResult["layout"] = layoutInfo;
+			}
+			return listResult;
 		});
+	}
+
+	/// <summary>
+	/// Page geometry from viewModel.PageLayout (worksheet DIPs): pageBodyWidth / pageBodyHeight /
+	/// gridCellSize {width,height}.  Unreadable fields are omitted; null when nothing is readable.
+	/// </summary>
+	private static JsonObject DescribeLayout(object viewModel)
+	{
+		try
+		{
+			if (!SafeGet(viewModel, "PageLayout", out object layout) || layout == null)
+			{
+				return null;
+			}
+			JsonObject info = new JsonObject();
+			if (SafeGet(layout, "PageBodyWidth", out object widthObj) && TryToFiniteDouble(widthObj, out double bodyWidth))
+			{
+				info["pageBodyWidth"] = bodyWidth;
+			}
+			if (SafeGet(layout, "PageBodyHeight", out object heightObj) && TryToFiniteDouble(heightObj, out double bodyHeight))
+			{
+				info["pageBodyHeight"] = bodyHeight;
+			}
+			if (SafeGet(layout, "GridCellSize", out object gridObj) && gridObj is Size grid &&
+				double.IsFinite(grid.Width) && double.IsFinite(grid.Height))
+			{
+				info["gridCellSize"] = new JsonObject
+				{
+					["width"] = grid.Width,
+					["height"] = grid.Height
+				};
+			}
+			return info.Count > 0 ? info : null;
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
+	private static bool TryToFiniteDouble(object value, out double result)
+	{
+		result = 0;
+		try
+		{
+			if (value == null)
+			{
+				return false;
+			}
+			result = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+			return double.IsFinite(result);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
 	}
 
 	/// <summary>
@@ -1862,7 +1993,7 @@ internal static class McpLive
 
 	// ------------------------------------------------------------------ mathcad_define_matrix / mathcad_define_range
 
-	public static JsonObject DefineMatrix(object realWs, string name, double[][] values)
+	public static JsonObject DefineMatrix(object realWs, string name, double[][] values, Point? at = null)
 	{
 		string sexpr = MathExpr.ToMatrixDefinitionSExpression(name, values);
 		int rows = values.Length;
@@ -1870,7 +2001,7 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			object item = InsertMathRegion(ctx, sexpr, null);
+			object item = InsertMathRegion(ctx, sexpr, null, at);
 			RecalculateAndWait(ctx);
 			int index = IndexOfItem(ctx.ViewModel, item);
 			JsonObject result = new JsonObject
@@ -1891,13 +2022,13 @@ internal static class McpLive
 		});
 	}
 
-	public static JsonObject DefineRange(object realWs, string name, string start, string end, string step)
+	public static JsonObject DefineRange(object realWs, string name, string start, string end, string step, Point? at = null)
 	{
 		string sexpr = MathExpr.ToRangeDefinitionSExpression(name, start, end, step);
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			object item = InsertMathRegion(ctx, sexpr, null);
+			object item = InsertMathRegion(ctx, sexpr, null, at);
 			RecalculateAndWait(ctx);
 			int index = IndexOfItem(ctx.ViewModel, item);
 			JsonObject result = new JsonObject
@@ -1919,9 +2050,9 @@ internal static class McpLive
 	// ------------------------------------------------------------------ calculus / summation / limit / symbolic
 
 	private static JsonObject InsertEvaluationRegion(LiveContext ctx, string sexpr, bool includeContent = false,
-		string hintExpression = null, IEnumerable<string> localNames = null, string derivativeVariable = null)
+		string hintExpression = null, IEnumerable<string> localNames = null, string derivativeVariable = null, Point? at = null)
 	{
-		object item = InsertMathRegion(ctx, sexpr, null);
+		object item = InsertMathRegion(ctx, sexpr, null, at);
 		JsonObject recalcFailure = RecalculateOrRollBack(ctx, item);
 		if (recalcFailure != null)
 		{
@@ -1941,17 +2072,17 @@ internal static class McpLive
 		return result;
 	}
 
-	public static JsonObject InsertDerivative(object realWs, string expression, string variable, int order)
+	public static JsonObject InsertDerivative(object realWs, string expression, string variable, int order, Point? at = null)
 	{
 		string sexpr = MathExpr.ToDerivativeEvaluationSExpression(expression, variable, order);
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertEvaluationRegion(ctx, sexpr, hintExpression: expression, derivativeVariable: variable);
+			return InsertEvaluationRegion(ctx, sexpr, hintExpression: expression, derivativeVariable: variable, at: at);
 		});
 	}
 
-	public static JsonObject InsertIntegral(object realWs, string expression, string variable, string lower, string upper)
+	public static JsonObject InsertIntegral(object realWs, string expression, string variable, string lower, string upper, Point? at = null)
 	{
 		string sexpr = MathExpr.ToIntegralEvaluationSExpression(expression, variable, lower, upper);
 		bool indefinite = string.IsNullOrWhiteSpace(lower) && string.IsNullOrWhiteSpace(upper);
@@ -1961,19 +2092,19 @@ internal static class McpLive
 			string[] local = { (variable ?? "").Trim() };
 			string hintText = JoinHintExpressions(expression, lower, upper);
 			return indefinite
-				? InsertSymbolicRegion(ctx, sexpr, hintText, local)
-				: InsertEvaluationRegion(ctx, sexpr, hintExpression: hintText, localNames: local);
+				? InsertSymbolicRegion(ctx, sexpr, hintText, local, at)
+				: InsertEvaluationRegion(ctx, sexpr, hintExpression: hintText, localNames: local, at: at);
 		});
 	}
 
-	public static JsonObject InsertSum(object realWs, string expression, string variable, string lower, string upper, bool product)
+	public static JsonObject InsertSum(object realWs, string expression, string variable, string lower, string upper, bool product, Point? at = null)
 	{
 		string sexpr = MathExpr.ToSumEvaluationSExpression(expression, variable, lower, upper, product);
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
 			return InsertEvaluationRegion(ctx, sexpr, hintExpression: JoinHintExpressions(expression, lower, upper),
-				localNames: new[] { (variable ?? "").Trim() });
+				localNames: new[] { (variable ?? "").Trim() }, at: at);
 		});
 	}
 
@@ -1983,9 +2114,10 @@ internal static class McpLive
 		return string.Join(", ", parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => "(" + p + ")"));
 	}
 
-	private static JsonObject InsertSymbolicRegion(LiveContext ctx, string sexpr, string hintExpression = null, IEnumerable<string> localNames = null)
+	private static JsonObject InsertSymbolicRegion(LiveContext ctx, string sexpr, string hintExpression = null, IEnumerable<string> localNames = null,
+		Point? at = null)
 	{
-		object item = InsertMathRegion(ctx, sexpr, null);
+		object item = InsertMathRegion(ctx, sexpr, null, at);
 		JsonObject recalcFailure = RecalculateOrRollBack(ctx, item);
 		if (recalcFailure != null)
 		{
@@ -2045,23 +2177,23 @@ internal static class McpLive
 		result["ok"] = true;
 	}
 
-	public static JsonObject InsertLimit(object realWs, string expression, string variable, string approach, string side)
+	public static JsonObject InsertLimit(object realWs, string expression, string variable, string approach, string side, Point? at = null)
 	{
 		string sexpr = MathExpr.ToLimitEvaluationSExpression(expression, variable, approach, side);
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertSymbolicRegion(ctx, sexpr, JoinHintExpressions(expression, approach), new[] { (variable ?? "").Trim() });
+			return InsertSymbolicRegion(ctx, sexpr, JoinHintExpressions(expression, approach), new[] { (variable ?? "").Trim() }, at);
 		});
 	}
 
-	public static JsonObject Symbolic(object realWs, string expression, IList<string> keywords)
+	public static JsonObject Symbolic(object realWs, string expression, IList<string> keywords, Point? at = null)
 	{
 		string sexpr = MathExpr.ToSymbolicEvaluationSExpression(expression, keywords);
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			JsonObject result = InsertSymbolicRegion(ctx, sexpr, expression);
+			JsonObject result = InsertSymbolicRegion(ctx, sexpr, expression, null, at);
 			AddSubstitutedNames(ctx, result, expression);
 			return result;
 		});
@@ -2100,13 +2232,13 @@ internal static class McpLive
 
 	// ------------------------------------------------------------------ mathcad_insert_raw
 
-	public static JsonObject InsertRaw(object realWs, string sexpr)
+	public static JsonObject InsertRaw(object realWs, string sexpr, Point? at = null)
 	{
 		string trimmed = MathExpr.ValidateRawSExpression(sexpr);
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			object item = InsertMathRegion(ctx, trimmed, null);
+			object item = InsertMathRegion(ctx, trimmed, null, at);
 			RecalculateAndWait(ctx);
 			string readBack = ReadBack(item);
 			string rawError = ReadError(item);
@@ -2143,7 +2275,7 @@ internal static class McpLive
 	// ------------------------------------------------------------------ mathcad_solve_block
 
 	public static JsonObject SolveBlock(object realWs, JsonObject guesses, JsonArray constraints, JsonArray find, bool bind = true, IList<string> post = null,
-		string onConflict = "error", bool postInsert = true)
+		string onConflict = "error", bool postInsert = true, Point? at = null)
 	{
 		string conflictMode = string.IsNullOrWhiteSpace(onConflict) ? "error" : onConflict.Trim().ToLowerInvariant();
 		if (conflictMode != "error" && conflictMode != "skip")
@@ -2225,7 +2357,7 @@ internal static class McpLive
 					});
 			}
 			EnsureContentActive(ctx.ViewModel);
-			Point point = NextInsertionPoint(ctx.ViewModel);
+			Point point = ChooseInsertionPoint(ctx.ViewModel, at);
 			McpReflect.SetProperty(ctx.ViewModel, "InsertionPoint", point);
 			object sb = McpReflect.Invoke(ctx.ViewModel, "CreateSolveBlockControl");
 			if (sb == null)
@@ -2317,6 +2449,13 @@ internal static class McpLive
 			}
 
 			// The solve block itself succeeded; binding / post problems are reported per item.
+			// With an explicit at, bindings and post evaluations stack directly below the block at the same X.
+			PlacementCursor cursor = null;
+			if (at.HasValue)
+			{
+				Point blockLocation = TryGetItemLocation(ctx.ViewModel, sb, out Point readLocation) ? readLocation : at.Value;
+				cursor = new PlacementCursor(new Point(blockLocation.X, blockLocation.Y + GetItemHeight(sb) + Math.Max(gridStep, 12.0)));
+			}
 			JsonArray signWarnings = NegativeRootWarnings(solved, positiveGuesses);
 			// Names actually bound (x := value inserted after the block); solved values stay in values/value.
 			JsonArray bound = new JsonArray();
@@ -2333,7 +2472,7 @@ internal static class McpLive
 				AppendWarnings(result, signWarnings);
 				return result;
 			}
-			JsonObject skipped = BindSolveResults(ctx, solved, bound);
+			JsonObject skipped = BindSolveResults(ctx, solved, bound, cursor);
 			if (skipped.Count > 0)
 			{
 				result["skippedBindings"] = skipped;
@@ -2360,7 +2499,7 @@ internal static class McpLive
 				JsonArray warnings = new JsonArray();
 				AddSkippedPostWarnings(warnings, post, skipped);
 				int regionsBefore = CountTopLevelItems(ctx);
-				JsonArray postResults = EvaluatePostExpressions(ctx, post, postInsert);
+				JsonArray postResults = EvaluatePostExpressions(ctx, post, postInsert, cursor);
 				AddUsedSkippedBindings(postResults, skipped);
 				result["post"] = postResults;
 				if (!postInsert)
@@ -2508,7 +2647,8 @@ internal static class McpLive
 	/// solve block.  Names that already have a top-level variable definition are skipped.
 	/// bound receives the names actually bound (array, same shape as list_regions solveBlock bound).
 	/// </summary>
-	private static JsonObject BindSolveResults(LiveContext ctx, List<KeyValuePair<string, double>> solved, JsonArray bound)
+	private static JsonObject BindSolveResults(LiveContext ctx, List<KeyValuePair<string, double>> solved, JsonArray bound,
+		PlacementCursor cursor = null)
 	{
 		JsonObject skipped = new JsonObject();
 		CollectWorksheetDefinitions(ctx, out HashSet<string> defined, out HashSet<string> _);
@@ -2528,7 +2668,8 @@ internal static class McpLive
 			try
 			{
 				string valueText = kv.Value.ToString("R", CultureInfo.InvariantCulture);
-				object item = InsertMathRegion(ctx, MathExpr.ToDefinitionSExpression(kv.Key, valueText, null), null);
+				object item = InsertMathRegion(ctx, MathExpr.ToDefinitionSExpression(kv.Key, valueText, null), null, cursor?.Next);
+				AdvanceCursor(ctx, cursor, item);
 				inserted.Add((kv.Key, kv.Value, item));
 				defined.Add(kv.Key);
 			}
@@ -2574,7 +2715,8 @@ internal static class McpLive
 	/// With keepRegions false (post_insert:false) each successful evaluation region is deleted
 	/// again after its result is read, and the item reports region -1.
 	/// </summary>
-	private static JsonArray EvaluatePostExpressions(LiveContext ctx, IList<string> post, bool keepRegions = true)
+	private static JsonArray EvaluatePostExpressions(LiveContext ctx, IList<string> post, bool keepRegions = true,
+		PlacementCursor cursor = null)
 	{
 		JsonArray items = new JsonArray();
 		foreach (string expression in post)
@@ -2583,10 +2725,11 @@ internal static class McpLive
 			{
 				["expression"] = expression ?? ""
 			};
+			object evalItem = null;
 			try
 			{
 				string sexpr = MathExpr.ToEvaluationSExpression(expression, null);
-				JsonObject evaluated = EvaluateCore(ctx, expression, sexpr, "", out object evalItem);
+				JsonObject evaluated = EvaluateCore(ctx, expression, sexpr, "", out evalItem, cursor?.Next);
 				bool ok = !HasError(evaluated);
 				entry["ok"] = ok;
 				if (ok && evaluated.TryGetPropertyValue("value", out JsonNode valueNode) && valueNode != null)
@@ -2636,6 +2779,8 @@ internal static class McpLive
 				entry["region"] = -1;
 				entry["rolledBack"] = false;
 			}
+			// Only regions still on the sheet (not rolled back / removed previews) move the cursor.
+			AdvanceCursor(ctx, cursor, evalItem);
 			items.Add(entry);
 		}
 		return items;

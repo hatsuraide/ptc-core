@@ -83,6 +83,11 @@ internal static class McpTools
 	private const string SaveSchema =
 		"""{"type":"string","enum":["save","prompt","discard"],"description":"default discard"}""";
 
+	/// <summary>Optional at:{x,y} property shared by the top-level insert tools (worksheet DIPs, 96 per inch).</summary>
+	private const string AtSchemaProp =
+		"\"at\":{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"number\",\"minimum\":0},\"y\":{\"type\":\"number\",\"minimum\":0}},\"required\":[\"x\",\"y\"]," +
+		"\"description\":\"optional {x, y} position in worksheet DIPs (x right, y down); omit to append in the left column\"}";
+
 	private static string WsSchema(string extraProps = "", string required = "")
 	{
 		string props = "{\"index\":" + WorksheetIndexSchema + ",\"worksheet\":" + WorksheetNameSchema +
@@ -129,7 +134,7 @@ internal static class McpTools
 		 "Save a worksheet in place; index/worksheet default to active. Returns {ok}.",
 		 WsSchema()),
 		("mathcad_save_as",
-		 "Save worksheet under path (.mcdx/.mctx); title live-only (not in file). Returns {ok, path, title?, active, requestedPath}.",
+		 "Save worksheet under path (.mcdx/.mctx); title is live-only. Returns {ok, path, title?, active, requestedPath}.",
 		 WsSchema("\"path\":{\"type\":\"string\"}", "path")),
 		("mathcad_recalculate",
 		 "Recalculate the worksheet (Synchronize); index/worksheet default active. Returns {ok}.",
@@ -193,15 +198,15 @@ internal static class McpTools
 		 WsSchema("\"items\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"alias\":{\"type\":\"string\"},\"type\":{\"type\":\"string\",\"enum\":[\"real\",\"string\",\"sexpr\",\"matrix\"]},\"value\":{},\"units\":{\"type\":\"string\"}},\"required\":[\"alias\",\"type\",\"value\"]}},\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"seconds passed to SetValues (default 10; -1 waits indefinitely)\"}", "items")),
 		("mathcad_define",
 		 "Insert a live definition region name := expression (name may be f(x)) into the worksheet; returns {ok, name, region}.",
-		 WsSchema("\"name\":{\"type\":\"string\"},\"expression\":{\"type\":\"string\"},\"units\":{\"type\":\"string\",\"description\":\"optional unit expression multiplied into the definition\"}", "name,expression")),
+		 WsSchema("\"name\":{\"type\":\"string\"},\"expression\":{\"type\":\"string\"},\"units\":{\"type\":\"string\",\"description\":\"optional unit expression multiplied into the definition\"}," + AtSchemaProp, "name,expression")),
 		("mathcad_evaluate",
 		 "Insert a live evaluation region, recalculate and return {ok, value, units, error?} from the evaluated expression.",
-		 WsSchema("\"expression\":{\"type\":\"string\"},\"units\":{\"type\":\"string\",\"description\":\"optional result units\"}", "expression")),
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"units\":{\"type\":\"string\",\"description\":\"optional result units\"}," + AtSchemaProp, "expression")),
 		("mathcad_insert_text",
 		 "Insert a live text region (style textbox default, or block/paragraph); returns {ok, region, text}.",
-		 WsSchema("\"text\":{\"type\":\"string\"},\"style\":{\"type\":\"string\",\"enum\":[\"textbox\",\"block\",\"paragraph\"]}", "text")),
+		 WsSchema("\"text\":{\"type\":\"string\"},\"style\":{\"type\":\"string\",\"enum\":[\"textbox\",\"block\",\"paragraph\"]}," + AtSchemaProp, "text")),
 		("mathcad_list_regions",
-		 "List live regions (type, content, value, status, stale?, trusted?); solve blocks add guesses, constraints, values, bound/unbound.",
+		 "List regions (type, content, value, status, stale?, at {x,y}) + page layout; solve blocks add guesses/values/bound.",
 		 WsSchema()),
 		("mathcad_delete_region",
 		 "Delete one region by index, name or exact content; returns {ok, deleted (0-based region index), count, warnings?}.",
@@ -214,43 +219,43 @@ internal static class McpTools
 		 """{"type":"object","properties":{"expression":{"type":"string"},"variables":{"type":"object","description":"map of variable name to number or expression string"},"units":{"type":"string","description":"optional result units"}},"required":["expression"]}"""),
 		("mathcad_define_matrix",
 		 "Define a live matrix or vector (name := [[...]]); returns {ok, name, region, rows, columns, error?}.",
-		 WsSchema("\"name\":{\"type\":\"string\"},\"values\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}", "name,values")),
+		 WsSchema("\"name\":{\"type\":\"string\"},\"values\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}," + AtSchemaProp, "name,values")),
 		("mathcad_define_range",
 		 "Define a live range i := start..end or start, start+step..end; returns {ok, name, region, error?}.",
-		 WsSchema("\"name\":{\"type\":\"string\"},\"start\":{},\"end\":{},\"step\":{}", "name,start,end")),
+		 WsSchema("\"name\":{\"type\":\"string\"},\"start\":{},\"end\":{},\"step\":{}," + AtSchemaProp, "name,start,end")),
 		("mathcad_insert_derivative",
 		 "Insert an evaluation of the order-th derivative of expression over variable; returns {ok, region, value, units}.",
-		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"order\":{\"type\":\"integer\"}", "expression,variable")),
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"order\":{\"type\":\"integer\"}," + AtSchemaProp, "expression,variable")),
 		("mathcad_insert_integral",
 		 "Insert a definite or indefinite integral of expression over variable; returns {ok, region, value, units, error?}.",
-		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"lower\":{},\"upper\":{}", "expression,variable")),
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"lower\":{},\"upper\":{}," + AtSchemaProp, "expression,variable")),
 		("mathcad_insert_sum",
 		 "Insert a summation of expression over variable from lower to upper; returns {ok, region, value, units, error?}.",
-		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"lower\":{},\"upper\":{}", "expression,variable,lower,upper")),
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"lower\":{},\"upper\":{}," + AtSchemaProp, "expression,variable,lower,upper")),
 		("mathcad_insert_product",
 		 "Insert a product of expression over variable from lower to upper; returns {ok, region, value, units, error?}.",
-		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"lower\":{},\"upper\":{}", "expression,variable,lower,upper")),
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"lower\":{},\"upper\":{}," + AtSchemaProp, "expression,variable,lower,upper")),
 		("mathcad_insert_limit",
 		 "Insert limit of expression as variable approaches approach (side two|left|right); returns {ok, region, value, units}.",
-		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"approach\":{},\"side\":{\"type\":\"string\"}", "expression,variable,approach")),
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"approach\":{},\"side\":{\"type\":\"string\"}," + AtSchemaProp, "expression,variable,approach")),
 		("mathcad_symbolic",
 		 "Insert symbolic eval (keywords expand, factor...); defined names are substituted, use unassigned ones. Returns text.",
-		 WsSchema("\"expression\":{\"type\":\"string\"},\"keywords\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}", "expression")),
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"keywords\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}," + AtSchemaProp, "expression")),
 		("mathcad_insert_raw",
 		 "Insert raw equation-editor s-expression as a live region (escape hatch); returns {ok, region, content, value?, error?}.",
-		 WsSchema("\"sexpr\":{\"type\":\"string\"}", "sexpr")),
+		 WsSchema("\"sexpr\":{\"type\":\"string\"}," + AtSchemaProp, "sexpr")),
 		("mathcad_solve_block",
-		 "Solve+bind: {ok,values,value,resultText,region,bound[],unbound[],skippedBindings?,post?,warnings?}; value=[numbers] in find order, values=name map; on_conflict error|skip.",
+		 "Solve block + bind: {ok, values, value, region, bound[], unbound[], post?, warnings?}; on_conflict error|skip.",
 		 WsSchema("\"guesses\":{\"type\":\"object\",\"additionalProperties\":{}},\"constraints\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"find\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}," +
 			"\"bind\":{\"type\":\"boolean\",\"description\":\"default true: define each solved variable as name := value after the block\"}," +
 			"\"on_conflict\":{\"type\":\"string\",\"enum\":[\"error\",\"skip\"],\"description\":\"default error: fail with {ok:false, error, conflicts, hint} (nothing created) if a guess/find name is already defined; skip: bind only the rest (skippedBindings; warnings if post uses a skipped name)\"}," +
 			"\"post\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"expressions evaluated on the worksheet after binding; per-item {expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}\"}," +
-			"\"post_insert\":{\"type\":\"boolean\",\"description\":\"default true: keep post evaluation regions; false: preview only (regions removed; items have region -1, removed:true)\"}", "guesses,constraints,find")),
+			"\"post_insert\":{\"type\":\"boolean\",\"description\":\"default true: keep post evaluation regions; false: preview only (regions removed; items have region -1, removed:true)\"}," + AtSchemaProp, "guesses,constraints,find")),
 		("mathcad_quit",
 		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
 		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
 		("mathcad_workspace_create",
-		 "Create worksheet, save to path and set title (default: file name), returns {ok, index, name, fullName, title, active, requestedPath?}.",
+		 "Create worksheet, save to path and set title (default: file name); returns worksheet info + requestedPath?.",
 		 """{"type":"object","properties":{"path":{"type":"string","description":"optional .mcdx/.mctx path to save the new worksheet to"},"title":{"type":"string","description":"optional title; default file name without extension, else Untitled"}}}"""),
 		("mathcad_help",
 		 "No tool: compact index (workflow, defaults, error shape, tools by group). tool: that tool's args and return fields.",
@@ -678,21 +683,24 @@ internal static class McpTools
 			string defName = RequiredStr(args, "name");
 			string expression = RequiredStr(args, "expression");
 			string units = StrArg(args, "units");
-			return Json(McpLive.Define(ws, defName, expression, units));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.Define(ws, defName, expression, units, at));
 		}
 		case "mathcad_evaluate":
 		{
 			object ws = WorksheetAt(args);
 			string expression = RequiredStr(args, "expression");
 			string units = StrArg(args, "units");
-			return Json(McpLive.Evaluate(ws, expression, units));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.Evaluate(ws, expression, units, at));
 		}
 		case "mathcad_insert_text":
 		{
 			object ws = WorksheetAt(args);
 			string text = RequiredStr(args, "text");
 			string style = StrArg(args, "style");
-			return Json(McpLive.InsertText(ws, text, style));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.InsertText(ws, text, style, at));
 		}
 		case "mathcad_list_regions":
 			return Json(McpLive.ListRegions(WorksheetAt(args)));
@@ -756,7 +764,8 @@ internal static class McpTools
 					rowsData[r][c] = data[r, c];
 				}
 			}
-			return Json(McpLive.DefineMatrix(ws, matrixName, rowsData));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.DefineMatrix(ws, matrixName, rowsData, at));
 		}
 		case "mathcad_define_range":
 		{
@@ -765,7 +774,8 @@ internal static class McpTools
 			string start = RequiredStr(args, "start");
 			string end = RequiredStr(args, "end");
 			string step = StrArg(args, "step");
-			return Json(McpLive.DefineRange(ws, rangeName, start, end, step));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.DefineRange(ws, rangeName, start, end, step, at));
 		}
 		case "mathcad_insert_derivative":
 		{
@@ -777,7 +787,8 @@ internal static class McpTools
 			{
 				order = ParseIntNode(orderNode, "order");
 			}
-			return Json(McpLive.InsertDerivative(ws, expression, variable, order));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.InsertDerivative(ws, expression, variable, order, at));
 		}
 		case "mathcad_insert_integral":
 		{
@@ -786,7 +797,8 @@ internal static class McpTools
 			string variable = RequiredStr(args, "variable");
 			string lower = StrArg(args, "lower");
 			string upper = StrArg(args, "upper");
-			return Json(McpLive.InsertIntegral(ws, expression, variable, lower, upper));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.InsertIntegral(ws, expression, variable, lower, upper, at));
 		}
 		case "mathcad_insert_sum":
 		{
@@ -795,7 +807,8 @@ internal static class McpTools
 			string variable = RequiredStr(args, "variable");
 			string lower = RequiredStr(args, "lower");
 			string upper = RequiredStr(args, "upper");
-			return Json(McpLive.InsertSum(ws, expression, variable, lower, upper, product: false));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.InsertSum(ws, expression, variable, lower, upper, product: false, at: at));
 		}
 		case "mathcad_insert_product":
 		{
@@ -804,7 +817,8 @@ internal static class McpTools
 			string variable = RequiredStr(args, "variable");
 			string lower = RequiredStr(args, "lower");
 			string upper = RequiredStr(args, "upper");
-			return Json(McpLive.InsertSum(ws, expression, variable, lower, upper, product: true));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.InsertSum(ws, expression, variable, lower, upper, product: true, at: at));
 		}
 		case "mathcad_insert_limit":
 		{
@@ -813,7 +827,8 @@ internal static class McpTools
 			string variable = RequiredStr(args, "variable");
 			string approach = RequiredStr(args, "approach");
 			string side = StrArg(args, "side");
-			return Json(McpLive.InsertLimit(ws, expression, variable, approach, side));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.InsertLimit(ws, expression, variable, approach, side, at));
 		}
 		case "mathcad_symbolic":
 		{
@@ -839,13 +854,15 @@ internal static class McpTools
 					}
 				}
 			}
-			return Json(McpLive.Symbolic(ws, expression, keywords));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.Symbolic(ws, expression, keywords, at));
 		}
 		case "mathcad_insert_raw":
 		{
 			object ws = WorksheetAt(args);
 			string sexpr = RequiredStr(args, "sexpr");
-			return Json(McpLive.InsertRaw(ws, sexpr));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.InsertRaw(ws, sexpr, at));
 		}
 		case "mathcad_solve_block":
 		{
@@ -893,7 +910,8 @@ internal static class McpTools
 				throw new McpToolException("on_conflict must be \"error\" or \"skip\"");
 			}
 			bool postInsert = BoolArg(args, "post_insert", true);
-			return Json(McpLive.SolveBlock(ws, guessesObj, constraintsArr, findArr, bind, post, onConflict, postInsert));
+			System.Windows.Point? at = AtArg(args);
+			return Json(McpLive.SolveBlock(ws, guessesObj, constraintsArr, findArr, bind, post, onConflict, postInsert, at));
 		}
 		case "mathcad_quit":
 			return Json(Quit(args));
@@ -1914,6 +1932,7 @@ internal static class McpTools
 		"Errors: failures are normal results {ok:false, error, tool?, ...} (isError:false); isError:true only for timeouts and unexpected exceptions.\n" +
 		"After close_all, Mathcad keeps one pristine blank Untitled sheet (status shows it with pristine_blank:true); remaining:0 from close_all means no real worksheets.\n" +
 		"Expressions use Mathcad Prime syntax (+ - * / ^, sqrt, sin, ln, pi, f(x), comparisons); Linux paths /tmp/x map to Z:\\tmp\\x.\n" +
+		"Placement: " + AtHelp + "\n" +
 		"Details: mathcad_help {tool:\"<name>\"} gives one tool's arguments and return fields. Tools (prefix mathcad_):\n" +
 		"  worksheets: workspace_create, open, open_ex, list_worksheets, active_worksheet, activate, save, save_as, close, close_all, quit, status, visible, set_title\n" +
 		"  calculation: recalculate, pause, resume, set_calculation_timeout\n" +
@@ -1924,7 +1943,16 @@ internal static class McpTools
 		"    get_input_value, get_string, get_sexpr, get_matrix, get_input_matrix, get_matrix_as\n" +
 		"  help: help";
 
-	private const string EvalFailure = "on failure: {ok:false, error, value:null, units, hint?, region:-1, rolledBack:true} (nothing left on the sheet)";
+	/// <summary>Placement rule for the optional at:{x,y} argument of the top-level insert tools.</summary>
+	private const string AtHelp =
+		"insert tools (define, evaluate, insert_text, define_matrix, define_range, insert_*, symbolic, solve_block) take optional " +
+		"at:{x, y} in worksheet DIPs (96 per inch; grid 19.2 typical); x=0 is the left edge of the page body, y=0 the top, larger x = " +
+		"further right; omit at to append below the existing regions in the left column. Place regions side by side with different x " +
+		"(e.g. x~19 left column, x~400 right column; see layout.pageBodyWidth from mathcad_list_regions). Mathcad evaluates " +
+		"top-to-bottom (left-to-right within a row): place a region at a y below the definitions it uses, or it sees them as undefined/units. " +
+		"mathcad_list_regions reports each region's at:{x,y} and the page layout.";
+
+	private const string EvalFailure ="on failure: {ok:false, error, value:null, units, hint?, region:-1, rolledBack:true} (nothing left on the sheet)";
 
 	/// <summary>Per-tool return fields and notes for mathcad_help {tool}; arguments come from the input schema.</summary>
 	private static readonly Dictionary<string, string[]> HelpDetails = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -1962,7 +1990,10 @@ internal static class McpTools
 		["mathcad_insert_raw"] = new[] { "returns: {ok, region, content, value?, error?}; escape hatch, read-back guarded (rejected input leaves no region)" },
 		["mathcad_list_regions"] = new[]
 		{
-			"returns: {count, regions:[{index, type, ...}]}; type math | text | solveBlock | <control type>",
+			"returns: {count, regions:[{index, type, at?, ...}], layout?}; type math | text | solveBlock | <control type>",
+			"at {x, y}: the region's position in worksheet DIPs (96 per inch) on math, text and solveBlock regions (omitted when unreadable);",
+			"  pass the same shape as at to the insert tools to place new regions (e.g. a different x for a second column)",
+			"layout {pageBodyWidth, pageBodyHeight, gridCellSize {width, height}}: page geometry in DIPs (omitted when unreadable)",
 			"math: content, kind definition|evaluation, value?, units?, resultText?, error?, status ok|error",
 			"  status:\"error\" = the region has an error (e.g. undefined after a deletion); any value shown there is stale",
 			"  stale:true + stale_reason \"worksheet definition H is an unknown of solve block region N, which is in error; its value may be stale\"",
@@ -2000,10 +2031,11 @@ internal static class McpTools
 			"conflict (on_conflict \"error\"): {ok:false, error, tool, conflicts:[...], hint}, nothing created",
 			"  e.g. error \"solve_block: variable(s) already defined on the worksheet: H\", hint \"pass on_conflict:\\\"skip\\\" to bind only the rest\"",
 			"on_conflict \"skip\" binds the rest and warns when post uses a skipped name",
-			"warnings also flag a find variable solved negative from a positive guess (add a constraint such as H > 0 for a positive root)"
+			"warnings also flag a find variable solved negative from a positive guess (add a constraint such as H > 0 for a positive root)",
+			"with at the block goes at {x, y} and the bound definitions / post evaluations stack directly below it at the same x"
 		},
 		["mathcad_set_values"] = new[] { "returns: {count, timeout_seconds, results:[per-item return codes]}" },
-		["mathcad_help"] = new[] { "returns: {help, flow, defaults, errors, syntax, tools:{group: [full mathcad_ names]}} (index) or {ok, tool, help} (details for one tool)" }
+		["mathcad_help"] = new[] { "returns: {help, flow, defaults, errors, syntax, placement, tools:{group: [full mathcad_ names]}} (index) or {ok, tool, help} (details for one tool)" }
 	};
 
 	/// <summary>Short meanings for arguments whose schema has no (short) description.</summary>
@@ -2038,7 +2070,8 @@ internal static class McpTools
 		["step"] = "optional second value of the range",
 		["on_conflict"] = "error (default) or skip when a guess/find name is already defined",
 		["post"] = "expressions evaluated after binding",
-		["post_insert"] = "default true; false = preview (post regions removed)"
+		["post_insert"] = "default true; false = preview (post regions removed)",
+		["at"] = "optional {x, y} position in worksheet DIPs (x right, y down); omit to append in the left column"
 	};
 
 	/// <summary>
@@ -2047,7 +2080,7 @@ internal static class McpTools
 	/// </summary>
 	private static JsonObject HelpIndex()
 	{
-		string flow = "", defaults = "", errors = "", syntax = "";
+		string flow = "", defaults = "", errors = "", syntax = "", placement = "";
 		JsonObject tools = new JsonObject();
 		JsonArray currentGroup = null;
 		foreach (string rawLine in HelpText.Split('\n'))
@@ -2067,6 +2100,10 @@ internal static class McpTools
 			else if (rawLine.StartsWith("Expressions ", StringComparison.Ordinal))
 			{
 				syntax = rawLine;
+			}
+			else if (rawLine.StartsWith("Placement:", StringComparison.Ordinal))
+			{
+				placement = rawLine;
 			}
 			else if (rawLine.StartsWith("    ", StringComparison.Ordinal) && currentGroup != null)
 			{
@@ -2093,6 +2130,7 @@ internal static class McpTools
 			["defaults"] = defaults,
 			["errors"] = errors,
 			["syntax"] = syntax,
+			["placement"] = placement,
 			["tools"] = tools
 		};
 	}
@@ -2203,6 +2241,13 @@ internal static class McpTools
 		{
 			int returnsAt = def.description.IndexOf("eturns", StringComparison.Ordinal);
 			lines.Add(returnsAt > 0 ? "returns: " + def.description.Substring(returnsAt + 6).Trim().TrimEnd('.') : "returns: see description");
+		}
+		if (props != null && props.ContainsKey("at"))
+		{
+			lines.Add("placement: at:{x, y} in worksheet DIPs (96 per inch; grid 19.2 typical); x=0 left edge of the page body, y=0 top,");
+			lines.Add("  larger x = further right; omit at to append below existing regions in the left column; side by side: different x");
+			lines.Add("  (e.g. x~19 left column, x~400 right column; see layout.pageBodyWidth from mathcad_list_regions)");
+			lines.Add("  Mathcad evaluates top-to-bottom (left-to-right within a row): place a region at y below the definitions it uses");
 		}
 		lines.Add("failure: {ok:false, error, tool?, ...} as a normal result (isError:false)");
 		return new JsonObject
@@ -2571,6 +2616,57 @@ internal static class McpTools
 			throw new McpToolException(key + " is required");
 		}
 		return NodeDouble(node, key);
+	}
+
+	private const string AtArgError = "at must be an object with numeric x and y (>= 0)";
+
+	/// <summary>
+	/// Optional insertion point at:{x,y} (worksheet DIPs) for the top-level insert tools; null when
+	/// omitted.  x and y must be JSON numbers (int or double), finite and >= 0.
+	/// </summary>
+	private static System.Windows.Point? AtArg(JsonObject args)
+	{
+		if (!args.TryGetPropertyValue("at", out JsonNode node) || node == null)
+		{
+			return null;
+		}
+		if (node is not JsonObject at)
+		{
+			throw new McpToolException(AtArgError);
+		}
+		double x = AtCoordinate(at, "x");
+		double y = AtCoordinate(at, "y");
+		return new System.Windows.Point(x, y);
+	}
+
+	private static double AtCoordinate(JsonObject at, string key)
+	{
+		if (!at.TryGetPropertyValue(key, out JsonNode node) || node is not JsonValue v)
+		{
+			throw new McpToolException(AtArgError);
+		}
+		double value;
+		if (v.TryGetValue<double>(out double d))
+		{
+			value = d;
+		}
+		else if (v.TryGetValue<long>(out long l))
+		{
+			value = l;
+		}
+		else if (v.TryGetValue<int>(out int i))
+		{
+			value = i;
+		}
+		else
+		{
+			throw new McpToolException(AtArgError);
+		}
+		if (!double.IsFinite(value) || value < 0)
+		{
+			throw new McpToolException(AtArgError);
+		}
+		return value;
 	}
 
 	private static double NodeDouble(JsonNode node, string what)

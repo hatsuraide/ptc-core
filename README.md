@@ -404,6 +404,19 @@ symbol; the sheet stays clean. `mathcad_list_regions` reports `status`
 `solver`, `values`, `bound`, `skippedBindings`, `warnings`) and marks
 definitions bound from a broken solve block with `stale:true`.
 
+**Placement.** Every top-level insert tool (`mathcad_define`, `mathcad_evaluate`,
+`mathcad_insert_text`, `mathcad_define_matrix`, `mathcad_define_range`,
+`mathcad_insert_derivative`/`_integral`/`_sum`/`_product`/`_limit`, `mathcad_symbolic`,
+`mathcad_insert_raw`, `mathcad_solve_block`) takes an optional `at:{x, y}` in worksheet
+DIPs (96 per inch, grid 19.2 typical; x=0 left edge of the page body, y=0 top, larger x =
+further right). Omitting `at` appends below the existing regions in the left column;
+different x values lay regions side by side (e.g. x≈19 left, x≈400 right — see
+`layout.pageBodyWidth`). `mathcad_solve_block` with `at` stacks its bound definitions and
+post evaluations directly below the block at the same x. `mathcad_list_regions` reports
+each region's `at:{x,y}` plus the top-level `layout` (page body size, grid cell).
+Mathcad evaluates top-to-bottom (left-to-right within a row), so a region must sit at a
+lower y than the definitions it uses.
+
 **Remaining limits.** The infix grammar covers arithmetic, comparisons, logic,
 `sqrt`, `abs`, function calls (including `det(M)` as a normal function call),
 `pi`, definitions/function definitions and unit scaling; it has no infix

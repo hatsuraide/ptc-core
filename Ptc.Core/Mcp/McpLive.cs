@@ -700,6 +700,26 @@ internal static class McpLive
 		}
 	}
 
+	/// <summary>Hint for a delete_region name miss: the worksheet's defined names (sorted, capped).</summary>
+	private static string DefinedNamesHint(LiveContext ctx)
+	{
+		const int maxNames = 20;
+		try
+		{
+			CollectWorksheetDefinitions(ctx, out HashSet<string> variables, out HashSet<string> functions);
+			List<string> names = variables.Union(functions).OrderBy(n => n, StringComparer.Ordinal).ToList();
+			if (names.Count > 0)
+			{
+				string list = string.Join(", ", names.Take(maxNames));
+				return "defined names on this worksheet: " + list + (names.Count > maxNames ? ", ..." : "");
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return "the worksheet has no definitions; see mathcad_list_regions";
+	}
+
 	// ------------------------------------------------------------------ mathcad_insert_text
 
 	public static JsonObject InsertText(object realWs, string text, string style)
@@ -784,11 +804,27 @@ internal static class McpLive
 				string label = byName ? "name" : "content";
 				if (matches.Count == 0)
 				{
-					throw new McpToolException("no region matches " + label + " '" + key + "'");
+					string hint = byName
+						? DefinedNamesHint(ctx)
+						: "content must equal the trimmed exact content shown by mathcad_list_regions";
+					throw new McpToolException("no region matches " + label + " '" + key + "'", new JsonObject
+					{
+						["hint"] = hint
+					});
 				}
 				if (matches.Count > 1)
 				{
-					throw new McpToolException(label + " '" + key + "' is ambiguous: regions " + string.Join(", ", matches) + " match");
+					matches.Sort();
+					JsonArray candidates = new JsonArray();
+					foreach (int m in matches)
+					{
+						candidates.Add(m);
+					}
+					throw new McpToolException(label + " '" + key + "' is ambiguous: regions " + string.Join(", ", matches) + " match", new JsonObject
+					{
+						["hint"] = "use index instead (matching region indices: " + string.Join(", ", matches) + ")",
+						["candidates"] = candidates
+					});
 				}
 				targetIndex = matches[0];
 				target = items[targetIndex];
@@ -800,7 +836,10 @@ internal static class McpLive
 				{
 					throw new McpToolException(before == 0
 						? "worksheet has no regions"
-						: "index " + targetIndex + " is out of range (0.." + (before - 1) + ")");
+						: "index " + targetIndex + " is out of range (0.." + (before - 1) + ")", new JsonObject
+					{
+						["hint"] = "use mathcad_list_regions to see the current region indices"
+					});
 				}
 				target = items[targetIndex];
 			}

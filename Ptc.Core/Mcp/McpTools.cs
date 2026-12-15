@@ -1951,6 +1951,7 @@ internal static class McpTools
 		{
 			"returns: {ok, deleted (0-based index of the removed region), count, warnings?}",
 			"pass one selector; zero or several name/content matches is an error; the sheet is recalculated afterwards",
+			"errors carry a hint: name not found lists the defined names; ambiguous name/content adds candidates [0-based indices] (retry with index)",
 			"warnings name regions still referencing a deleted definition; mathcad_list_regions then shows them with status:\"error\"",
 			"  e.g. \"deleted definition 'C' (was region 0); still referenced by region(s) 1 (indices after this deletion)\""
 		},

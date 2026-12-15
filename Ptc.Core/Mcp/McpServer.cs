@@ -707,15 +707,21 @@ internal static class McpServer
 			if (PayloadIsError(text))
 			{
 				isError = true;
+				// Every failure reaches the client as JSON with at least {ok:false, error}.
+				text = McpTools.NormalizeErrorPayload(name, text);
 			}
 		}
 		catch (Exception ex)
 		{
-			text = ex is McpToolException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
 			if (McpTools.HasStructuredFailures(name))
 			{
-				// Timeout / worker rejection: keep the JSON shape (region outcome is unknown here).
-				text = McpTools.FailureJson(text);
+				// Timeout / worker rejection: keep the evaluation JSON shape (region outcome is unknown here).
+				text = McpTools.FailureJson(McpTools.ErrorMessage(ex), name);
+			}
+			else
+			{
+				// {ok:false, error, tool, ...details} (details e.g. solve_block conflicts).
+				text = McpTools.ErrorJson(name, ex);
 			}
 			isError = true;
 		}

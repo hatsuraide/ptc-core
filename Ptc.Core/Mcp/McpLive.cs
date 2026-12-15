@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Threading;
@@ -829,6 +830,7 @@ internal static class McpLive
 			{
 				throw new McpToolException("region " + targetIndex + " cannot be deleted");
 			}
+			string deletedDefinition = DefinitionNameOf(target);
 			DeleteTopLevelItem(ctx, target);
 			int after = 0;
 			if (SafeGet(ctx.ViewModel, "WorksheetItems", out object afterObj) && afterObj is IEnumerable afterItems)
@@ -846,13 +848,89 @@ internal static class McpLive
 			catch (McpToolException)
 			{
 			}
-			return new JsonObject
+			JsonObject deleteResult = new JsonObject
 			{
 				["ok"] = true,
 				["deleted"] = targetIndex,
 				["count"] = after
 			};
+			if (!string.IsNullOrEmpty(deletedDefinition))
+			{
+				List<int> referencing = RegionsReferencingName(ctx, deletedDefinition);
+				if (referencing.Count > 0)
+				{
+					deleteResult["warnings"] = new JsonArray(JsonValue.Create(
+						"deleted definition '" + deletedDefinition + "'; still referenced by region(s) " + string.Join(", ", referencing)));
+				}
+			}
+			return deleteResult;
 		});
+	}
+
+	/// <summary>Name defined by a top-level math definition region (variable or function name); null otherwise.</summary>
+	private static string DefinitionNameOf(object item)
+	{
+		if (item == null || item.GetType().Name.Contains("SolveBlock", StringComparison.Ordinal) ||
+			!SafeGet(item, "EquationSExpression", out object sexprObj))
+		{
+			return null;
+		}
+		try
+		{
+			return MathExpr.DefinitionName(Convert.ToString(sexprObj) ?? "", out bool _);
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// Current (post-delete) 0-based indices of top-level regions whose s-expression uses name as a
+	/// standalone identifier.  Math regions and solve-block children are scanned; text is not.
+	/// A region that redefines name only counts when name also appears beyond its own LHS.
+	/// </summary>
+	private static List<int> RegionsReferencingName(LiveContext ctx, string name)
+	{
+		List<int> indices = new List<int>();
+		if (!SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) || itemsObj is not IEnumerable items)
+		{
+			return indices;
+		}
+		Regex pattern = new Regex("(?<![\\w'.])" + Regex.Escape(name) + "(?![\\w'.])", RegexOptions.CultureInvariant);
+		int index = 0;
+		foreach (object item in items)
+		{
+			try
+			{
+				if (item != null && item.GetType().Name.Contains("SolveBlock", StringComparison.Ordinal))
+				{
+					if (SafeGet(item, "WhiteboardItems", out object childObj) && childObj is IEnumerable children &&
+						children.Cast<object>().Any(child => child != null && pattern.IsMatch(ReadBack(child) ?? "")))
+					{
+						indices.Add(index);
+					}
+				}
+				else if (SafeGet(item, "EquationSExpression", out object sexprObj))
+				{
+					string sexpr = Convert.ToString(sexprObj) ?? "";
+					int uses = pattern.Matches(sexpr).Count;
+					if (string.Equals(MathExpr.DefinitionName(sexpr, out bool _), name, StringComparison.Ordinal))
+					{
+						uses--;
+					}
+					if (uses > 0)
+					{
+						indices.Add(index);
+					}
+				}
+			}
+			catch (Exception)
+			{
+			}
+			index++;
+		}
+		return indices;
 	}
 
 	/// <summary>
@@ -1572,8 +1650,14 @@ internal static class McpLive
 			List<string> conflicts = guessNames.Concat(findVars).Distinct(StringComparer.Ordinal).Where(existing.Contains).ToList();
 			if (conflicts.Count > 0 && conflictMode == "error" && bind)
 			{
+				// Nothing has been created yet; the client sees {ok:false, error, conflicts:[...]}.
+				JsonArray conflictArray = new JsonArray();
+				foreach (string conflict in conflicts)
+				{
+					conflictArray.Add(JsonValue.Create(conflict));
+				}
 				throw new McpToolException("solve_block: variable(s) already defined on the worksheet: " + string.Join(", ", conflicts) +
-					" (pass on_conflict:\"skip\" to bind only the rest)");
+					" (pass on_conflict:\"skip\" to bind only the rest)", new JsonObject { ["conflicts"] = conflictArray });
 			}
 			EnsureContentActive(ctx.ViewModel);
 			Point point = NextInsertionPoint(ctx.ViewModel);
@@ -1677,7 +1761,9 @@ internal static class McpLive
 				JsonArray warnings = new JsonArray();
 				AddSkippedPostWarnings(warnings, post, skipped);
 				int regionsBefore = CountTopLevelItems(ctx);
-				result["post"] = EvaluatePostExpressions(ctx, post, postInsert);
+				JsonArray postResults = EvaluatePostExpressions(ctx, post, postInsert);
+				AddUsedSkippedBindings(postResults, skipped);
+				result["post"] = postResults;
 				if (!postInsert)
 				{
 					int left = CountTopLevelItems(ctx) - regionsBefore;
@@ -1719,6 +1805,38 @@ internal static class McpLive
 					? "post expression '" + expression + "' uses '" + name + "', which was already defined and was not bound from this solve"
 					: "post expression '" + expression + "' uses '" + name + "', which was not bound from this solve (" + reason + ")";
 				warnings.Add(JsonValue.Create(text));
+			}
+		}
+	}
+
+	/// <summary>
+	/// Adds usedSkippedBindings:[names] to each post item whose expression references a
+	/// skippedBindings name (same rule as the top-level warnings).
+	/// </summary>
+	private static void AddUsedSkippedBindings(JsonArray postResults, JsonObject skipped)
+	{
+		if (postResults == null || skipped == null || skipped.Count == 0)
+		{
+			return;
+		}
+		foreach (JsonNode node in postResults)
+		{
+			if (node is not JsonObject entry)
+			{
+				continue;
+			}
+			string expression = entry["expression"]?.ToString() ?? "";
+			JsonArray used = new JsonArray();
+			foreach (string name in MathExpr.ExtractIdentifiers(expression))
+			{
+				if (skipped.ContainsKey(name))
+				{
+					used.Add(JsonValue.Create(name));
+				}
+			}
+			if (used.Count > 0)
+			{
+				entry["usedSkippedBindings"] = used;
 			}
 		}
 	}

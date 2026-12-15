@@ -16,6 +16,16 @@ internal sealed class McpToolException : Exception
 		: base(message)
 	{
 	}
+
+	/// <summary>Failure with extra structured fields merged into the {ok:false, error} payload (e.g. conflicts).</summary>
+	public McpToolException(string message, JsonObject details)
+		: base(message)
+	{
+		Details = details;
+	}
+
+	/// <summary>Optional extra fields for the client-facing error JSON; never contains ok/error.</summary>
+	public JsonObject Details { get; }
 }
 
 /// <summary>
@@ -187,7 +197,7 @@ internal static class McpTools
 		 "List live regions (type, expression, result); solve blocks list guesses, constraints, solver, values.",
 		 WsSchema()),
 		("mathcad_delete_region",
-		 "Delete one region by index (0-based), name (defined variable) or content (exact); default active region.",
+		 "Delete one region by index, name or exact content; returns {ok, deleted (0-based region index), count, warnings?}.",
 		 """{"type":"object","properties":{"index":{"type":"integer","description":"0-based region index from mathcad_list_regions (default: active region); not a worksheet index"},""" +
 			"\"name\":{\"type\":\"string\",\"description\":\"delete the definition region of this variable (e.g. x or f(x)); must match exactly one\"}," +
 			"\"content\":{\"type\":\"string\",\"description\":\"delete the region whose list_regions content equals this (trimmed); must match exactly one\"}," +
@@ -223,11 +233,11 @@ internal static class McpTools
 		 "Insert raw equation-editor s-expression as a live region (escape hatch); returns {ok, region, content, value?, error?}.",
 		 WsSchema("\"sexpr\":{\"type\":\"string\"}", "sexpr")),
 		("mathcad_solve_block",
-		 "Solve block + bind solved vars; errors if a guess/find name exists (on_conflict:skip binds rest); post evaluates.",
+		 "Solve+bind; returns {ok,values,value,resultText,region,bound,skippedBindings?,post?,warnings?}; on_conflict error|skip.",
 		 WsSchema("\"guesses\":{\"type\":\"object\",\"additionalProperties\":{}},\"constraints\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"find\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}," +
 			"\"bind\":{\"type\":\"boolean\",\"description\":\"default true: define each solved variable as name := value after the block\"}," +
-			"\"on_conflict\":{\"type\":\"string\",\"enum\":[\"error\",\"skip\"],\"description\":\"default error: fail (nothing created) if a guess/find name is already defined; skip: bind only the rest (skippedBindings; warnings if post uses a skipped name)\"}," +
-			"\"post\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"expressions evaluated on the worksheet after binding; per-item {expression, ok, value?, error?, region}\"}," +
+			"\"on_conflict\":{\"type\":\"string\",\"enum\":[\"error\",\"skip\"],\"description\":\"default error: fail with {ok:false, error, conflicts} (nothing created) if a guess/find name is already defined; skip: bind only the rest (skippedBindings; warnings if post uses a skipped name)\"}," +
+			"\"post\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"expressions evaluated on the worksheet after binding; per-item {expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}\"}," +
 			"\"post_insert\":{\"type\":\"boolean\",\"description\":\"default true: keep post evaluation regions; false: preview only (regions removed, region -1)\"}", "guesses,constraints,find")),
 		("mathcad_quit",
 		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
@@ -285,15 +295,97 @@ internal static class McpTools
 	public static bool HasStructuredFailures(string name) => StructuredFailureTools.Contains(name ?? "");
 
 	/// <summary>Structured ok:false payload for a failure whose region outcome is unknown (e.g. tool timeout).</summary>
-	public static string FailureJson(string error)
+	public static string FailureJson(string error, string tool = null)
 	{
-		return Json(new JsonObject
+		JsonObject payload = new JsonObject
 		{
 			["ok"] = false,
 			["error"] = error ?? "",
 			["value"] = null,
 			["units"] = ""
-		});
+		};
+		if (!string.IsNullOrEmpty(tool))
+		{
+			payload["tool"] = tool;
+		}
+		return Json(payload);
+	}
+
+	/// <summary>Client-facing message for a failure: McpToolException text as-is, else "Type: message".</summary>
+	public static string ErrorMessage(Exception ex)
+	{
+		if (ex == null)
+		{
+			return "tool failed";
+		}
+		return ex is McpToolException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
+	}
+
+	/// <summary>
+	/// Generic structured failure payload for every tool: {ok:false, error, tool, ...details}.
+	/// Extra fields from McpToolException.Details (e.g. conflicts) are merged in.
+	/// </summary>
+	public static string ErrorJson(string tool, Exception ex)
+	{
+		JsonObject payload = new JsonObject
+		{
+			["ok"] = false,
+			["error"] = ErrorMessage(ex)
+		};
+		if (!string.IsNullOrEmpty(tool))
+		{
+			payload["tool"] = tool;
+		}
+		if (ex is McpToolException toolEx && toolEx.Details != null)
+		{
+			foreach (KeyValuePair<string, JsonNode> kv in toolEx.Details)
+			{
+				if (kv.Key == "ok" || kv.Key == "error")
+				{
+					continue;
+				}
+				payload[kv.Key] = kv.Value?.DeepClone();
+			}
+		}
+		return Json(payload);
+	}
+
+	/// <summary>
+	/// Makes sure a payload already flagged as an error carries ok:false and an error string;
+	/// non-JSON text is wrapped as {ok:false, error:text, tool}.  Richer payloads keep all fields.
+	/// </summary>
+	public static string NormalizeErrorPayload(string tool, string text)
+	{
+		JsonObject obj = null;
+		try
+		{
+			obj = JsonNode.Parse(text ?? "") as JsonObject;
+		}
+		catch (Exception)
+		{
+		}
+		if (obj == null)
+		{
+			return ErrorJson(tool, new McpToolException(string.IsNullOrEmpty(text) ? "tool failed" : text));
+		}
+		bool changed = false;
+		if (!(obj.TryGetPropertyValue("ok", out JsonNode okNode) && okNode is JsonValue okValue &&
+			okValue.TryGetValue(out bool ok) && !ok))
+		{
+			obj["ok"] = false;
+			changed = true;
+		}
+		if (!obj.TryGetPropertyValue("error", out JsonNode errorNode) || errorNode == null || errorNode.ToString().Length == 0)
+		{
+			string message = obj.TryGetPropertyValue("message", out JsonNode messageNode) && messageNode != null && messageNode.ToString().Length > 0
+				? messageNode.ToString()
+				: obj.TryGetPropertyValue("error_code", out JsonNode codeNode) && codeNode != null
+					? "tool failed with error_code " + codeNode.ToJsonString()
+					: "tool failed";
+			obj["error"] = message;
+			changed = true;
+		}
+		return changed ? Json(obj) : text;
 	}
 
 	public static string Call(string name, JsonObject args)
@@ -312,8 +404,7 @@ internal static class McpTools
 			{
 				// Thrown before a region was left on the sheet (bad arguments, parse errors, rejected
 				// expression, worksheet not found); post-insert failures roll back in McpLive.
-				string message = ex is McpToolException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
-				return Json(McpLive.FailurePayload(message));
+				return Json(McpLive.FailurePayload(ErrorMessage(ex)));
 			}
 		}
 	}
@@ -1728,7 +1819,8 @@ internal static class McpTools
 		"mathcad_insert_text {text, style?} inserts text; mathcad_list_regions lists live regions with expressions and results\n" +
 		"(solve blocks: type solveBlock with guesses, constraints, solver and values).\n" +
 		"mathcad_delete_region {index? | name? | content?} deletes one region: 0-based index (default: active region), name = defined variable (x or f(x)),\n" +
-		"  content = exact list_regions content; zero or several matches is an error; pass only one selector. Returns {ok, deleted}.\n" +
+		"  content = exact list_regions content; zero or several matches is an error; pass only one selector.\n" +
+		"  Returns {ok, deleted, count, warnings?}: deleted = 0-based index of the removed region; warnings when a deleted definition is still referenced.\n" +
 		"Failed evaluations (ok:false) are removed from the sheet (region:-1, rolledBack:true); undefined-name errors add hint naming the symbol.\n" +
 		"Evaluation tools always fail with the JSON payload {ok:false, error, value:null, units, hint?, region, rolledBack}; region:-1 means nothing was left.\n" +
 		"one-shot: mathcad_evaluate_expression {expression, variables?, units?} defines variables in a scratch worksheet, evaluates, returns {ok, value, units}, and discards the scratch.\n" +
@@ -1741,18 +1833,19 @@ internal static class McpTools
 		"mathcad_insert_derivative {expression, variable, order?}, mathcad_insert_integral {expression, variable, lower?, upper?} (omit bounds for indefinite),\n" +
 		"mathcad_insert_sum / mathcad_insert_product {expression, variable, lower, upper}, mathcad_insert_limit {expression, variable, approach, side?} insert evaluations.\n" +
 		"mathcad_symbolic {expression, keywords?} inserts a symbolic evaluation (keywords e.g. expand, factor, simplify, solve); returns value/resultText.\n" +
-		"mathcad_solve_block {guesses, constraints, find} creates a solve block: guesses {x:1,y:1}, constraints ['x + y = 10','x - y = 2'], find ['x','y']; returns {values}.\n" +
+		"mathcad_solve_block {guesses, constraints, find} creates a solve block: guesses {x:1,y:1}, constraints ['x + y = 10','x - y = 2'], find ['x','y'].\n" +
+		"  returns {ok, values, value, resultText, region, bound, skippedBindings?, post?, warnings?}.\n" +
 		"  bind (default true) then defines each solved variable as x := value after the block, so later mathcad_evaluate calls can use them.\n" +
-		"  on_conflict (default \"error\"): if a guess/find name is already defined the call fails and nothing is created; \"skip\" binds only the rest\n" +
-		"  (skipped names in skippedBindings) and adds warnings when a post expression uses a skipped name (post would see the old definition).\n" +
-		"  post ['x*y'] evaluates expressions afterwards -> post [{expression, ok, value?, resultText?, error?, region}]; bind:false skips both.\n" +
+		"  on_conflict (default \"error\"): if a guess/find name is already defined the call fails with {ok:false, error, conflicts:[...]} and nothing is created;\n" +
+		"  \"skip\" binds only the rest (skipped names in skippedBindings) and adds warnings when a post expression uses a skipped name (old definition).\n" +
+		"  post ['x*y'] evaluates expressions afterwards -> post [{expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}]; bind:false skips both.\n" +
 		"  post_insert (default true) keeps the post regions; post_insert:false is a preview: values are returned, regions removed (region:-1).\n" +
 		"mathcad_insert_derivative needs the differentiation variable defined on the worksheet first (e.g. mathcad_define x := 1).\n" +
 		"mathcad_insert_raw {sexpr} inserts any raw equation-editor s-expression (escape hatch for constructs without a named tool); read-back guarded like all insert tools.\n" +
 		"Malformed input fails with isError=true and leaves no placeholder region; the worksheet stays usable.\n" +
 		"Typical flow: workspace_create -> mathcad_define (variables) -> mathcad_evaluate -> mathcad_list_regions -> save -> close.\n" +
 		"Reading .mcdx packages on disk is not part of this server; mathcad_list_regions reads the live open sheet.\n" +
-		"Errors come back with isError=true and a JSON payload with ok:false or error.";
+		"Every failed call returns isError=true and the JSON payload {ok:false, error, tool?, ...} (evaluation tools add value, units, hint?, region, rolledBack).";
 
 	private static JsonObject WorkspaceCreate(JsonObject args)
 	{

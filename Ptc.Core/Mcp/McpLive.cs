@@ -493,8 +493,17 @@ internal static class McpLive
 
 	private static JsonObject EvaluateCore(LiveContext ctx, string expression, string sexpr, string unitSexpr)
 	{
-		object item = InsertMathRegion(ctx, sexpr, unitSexpr);
-		RecalculateAndWait(ctx);
+		return EvaluateCore(ctx, expression, sexpr, unitSexpr, out object _);
+	}
+
+	private static JsonObject EvaluateCore(LiveContext ctx, string expression, string sexpr, string unitSexpr, out object item)
+	{
+		item = InsertMathRegion(ctx, sexpr, unitSexpr);
+		JsonObject recalcFailure = RecalculateOrRollBack(ctx, item);
+		if (recalcFailure != null)
+		{
+			return recalcFailure;
+		}
 		int index = IndexOfItem(ctx.ViewModel, item);
 		JsonObject result = new JsonObject
 		{
@@ -570,6 +579,44 @@ internal static class McpLive
 		{
 			result["rolledBack"] = false;
 		}
+	}
+
+	/// <summary>
+	/// Recalculates after an evaluation region was inserted.  On failure (e.g. timeout) the
+	/// region is rolled back and a structured ok:false payload is returned instead of throwing;
+	/// returns null when the recalculation succeeded.
+	/// </summary>
+	private static JsonObject RecalculateOrRollBack(LiveContext ctx, object item)
+	{
+		try
+		{
+			RecalculateAndWait(ctx);
+			return null;
+		}
+		catch (McpToolException ex)
+		{
+			JsonObject failure = FailurePayload(ex.Message);
+			failure["region"] = IndexOfItem(ctx.ViewModel, item);
+			RollBackRegion(ctx, failure, item);
+			return failure;
+		}
+	}
+
+	/// <summary>
+	/// Structured failure payload for the evaluation tools when no region was left on the
+	/// worksheet: {ok:false, error, value:null, units:"", region:-1, rolledBack:false}.
+	/// </summary>
+	internal static JsonObject FailurePayload(string error)
+	{
+		return new JsonObject
+		{
+			["ok"] = false,
+			["error"] = string.IsNullOrEmpty(error) ? "evaluation failed" : error,
+			["value"] = null,
+			["units"] = "",
+			["region"] = -1,
+			["rolledBack"] = false
+		};
 	}
 
 	private static void AddUndefinedHint(LiveContext ctx, JsonObject result, string expression, IEnumerable<string> localNames, string derivativeVariable)
@@ -693,8 +740,23 @@ internal static class McpLive
 
 	// ------------------------------------------------------------------ mathcad_delete_region
 
-	public static JsonObject DeleteRegion(object realWs, int? index)
+	public static JsonObject DeleteRegion(object realWs, int? index, string name = null, string content = null)
 	{
+		int selectors = (index.HasValue ? 1 : 0) + (name != null ? 1 : 0) + (content != null ? 1 : 0);
+		if (selectors > 1)
+		{
+			throw new McpToolException("pass only one of index, name or content");
+		}
+		string nameKey = name?.Trim();
+		string contentKey = content?.Trim();
+		if (nameKey != null && nameKey.Length == 0)
+		{
+			throw new McpToolException("name must be a non-empty string");
+		}
+		if (contentKey != null && contentKey.Length == 0)
+		{
+			throw new McpToolException("content must be a non-empty string");
+		}
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
@@ -706,7 +768,31 @@ internal static class McpLive
 			int before = items.Count;
 			object target;
 			int targetIndex;
-			if (index.HasValue)
+			if (nameKey != null || contentKey != null)
+			{
+				bool byName = nameKey != null;
+				string key = byName ? nameKey : contentKey;
+				List<int> matches = new List<int>();
+				for (int i = 0; i < items.Count; i++)
+				{
+					if (byName ? RegionDefinesName(items[i], key) : string.Equals(RegionContent(items[i])?.Trim(), key, StringComparison.Ordinal))
+					{
+						matches.Add(i);
+					}
+				}
+				string label = byName ? "name" : "content";
+				if (matches.Count == 0)
+				{
+					throw new McpToolException("no region matches " + label + " '" + key + "'");
+				}
+				if (matches.Count > 1)
+				{
+					throw new McpToolException(label + " '" + key + "' is ambiguous: regions " + string.Join(", ", matches) + " match");
+				}
+				targetIndex = matches[0];
+				target = items[targetIndex];
+			}
+			else if (index.HasValue)
 			{
 				targetIndex = index.Value;
 				if (targetIndex < 0 || targetIndex >= before)
@@ -731,7 +817,7 @@ internal static class McpLive
 				}
 				if (target == null)
 				{
-					throw new McpToolException("no active region; pass index (see mathcad_list_regions)");
+					throw new McpToolException("no active region; pass index, name or content (see mathcad_list_regions)");
 				}
 				targetIndex = items.FindIndex(o => ReferenceEquals(o, target));
 				if (targetIndex < 0)
@@ -767,6 +853,50 @@ internal static class McpLive
 				["count"] = after
 			};
 		});
+	}
+
+	/// <summary>
+	/// True for a math definition region whose defined variable (DefinedVariableName) or
+	/// rendered LHS (text before :=, e.g. f(x)) equals name.
+	/// </summary>
+	private static bool RegionDefinesName(object item, string name)
+	{
+		if (item == null || item.GetType().Name.Contains("SolveBlock", StringComparison.Ordinal) ||
+			!McpReflect.TryGetProperty(item, "EquationSExpression", out object sexprObj))
+		{
+			return false;
+		}
+		string sexpr = Convert.ToString(sexprObj) ?? "";
+		string head = SExprHead(sexpr);
+		if (head != ":=" && head != "@GLOBAL_DEF")
+		{
+			return false;
+		}
+		if (string.Equals(MathExpr.DefinedVariableName(sexpr), name, StringComparison.Ordinal))
+		{
+			return true;
+		}
+		string rendered = MathExpr.RenderSExpr(sexpr);
+		int assign = rendered.IndexOf(":=", StringComparison.Ordinal);
+		return assign > 0 && string.Equals(rendered.Substring(0, assign).Trim(), name, StringComparison.Ordinal);
+	}
+
+	/// <summary>Rendered region content exactly as mathcad_list_regions reports it; null when it has none.</summary>
+	private static string RegionContent(object item)
+	{
+		if (item == null || item.GetType().Name.Contains("SolveBlock", StringComparison.Ordinal))
+		{
+			return null;
+		}
+		if (McpReflect.TryGetProperty(item, "EquationSExpression", out object sexprObj))
+		{
+			return MathExpr.RenderSExpr(Convert.ToString(sexprObj) ?? "");
+		}
+		if (McpReflect.TryGetProperty(item, "Document", out _) || McpReflect.TryGetProperty(item, "TextRange", out _))
+		{
+			return ReadText(item);
+		}
+		return null;
 	}
 
 	// ------------------------------------------------------------------ mathcad_list_regions
@@ -1075,8 +1205,13 @@ internal static class McpLive
 				RecalculateAndWait(ctx);
 				JsonObject result = new JsonObject();
 				AddEquationResult(result, evalItem, requireValue: true, includeUnitsAlways: true);
-				bool hasError = result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null && !string.IsNullOrEmpty(errNode.ToString());
+				bool hasError = HasError(result);
 				result["ok"] = !hasError;
+				if (hasError)
+				{
+					// The scratch worksheet is discarded, so there is nothing to roll back; still hint.
+					AddUndefinedHint(ctx, result, expression, null, null);
+				}
 				return result;
 			});
 		}
@@ -1186,7 +1321,11 @@ internal static class McpLive
 		string hintExpression = null, IEnumerable<string> localNames = null, string derivativeVariable = null)
 	{
 		object item = InsertMathRegion(ctx, sexpr, null);
-		RecalculateAndWait(ctx);
+		JsonObject recalcFailure = RecalculateOrRollBack(ctx, item);
+		if (recalcFailure != null)
+		{
+			return recalcFailure;
+		}
 		int index = IndexOfItem(ctx.ViewModel, item);
 		JsonObject result = new JsonObject
 		{
@@ -1246,7 +1385,11 @@ internal static class McpLive
 	private static JsonObject InsertSymbolicRegion(LiveContext ctx, string sexpr, string hintExpression = null, IEnumerable<string> localNames = null)
 	{
 		object item = InsertMathRegion(ctx, sexpr, null);
-		RecalculateAndWait(ctx);
+		JsonObject recalcFailure = RecalculateOrRollBack(ctx, item);
+		if (recalcFailure != null)
+		{
+			return recalcFailure;
+		}
 		int index = IndexOfItem(ctx.ViewModel, item);
 		JsonObject result = new JsonObject
 		{
@@ -1365,9 +1508,16 @@ internal static class McpLive
 
 	// ------------------------------------------------------------------ mathcad_solve_block
 
-	public static JsonObject SolveBlock(object realWs, JsonObject guesses, JsonArray constraints, JsonArray find, bool bind = true, IList<string> post = null)
+	public static JsonObject SolveBlock(object realWs, JsonObject guesses, JsonArray constraints, JsonArray find, bool bind = true, IList<string> post = null,
+		string onConflict = "error", bool postInsert = true)
 	{
+		string conflictMode = string.IsNullOrWhiteSpace(onConflict) ? "error" : onConflict.Trim().ToLowerInvariant();
+		if (conflictMode != "error" && conflictMode != "skip")
+		{
+			throw new McpToolException("on_conflict must be \"error\" or \"skip\"");
+		}
 		List<string> guessSexprs = new List<string>();
+		List<string> guessNames = new List<string>();
 		if (guesses == null || guesses.Count == 0)
 		{
 			throw new McpToolException("guesses must be a non-empty object of variable to value");
@@ -1381,6 +1531,7 @@ internal static class McpLive
 			}
 			string valueExpression = VariableExpression(kv.Value, name);
 			guessSexprs.Add(MathExpr.ToDefinitionSExpression(name, valueExpression, null));
+			guessNames.Add(name);
 		}
 		if (constraints == null || constraints.Count == 0)
 		{
@@ -1415,6 +1566,15 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
+			// Names already defined at top level would not be bound from this solve (post would
+			// then see the stale definition): fail up front unless the caller opted into skip.
+			CollectWorksheetDefinitions(ctx, out HashSet<string> existing, out HashSet<string> _);
+			List<string> conflicts = guessNames.Concat(findVars).Distinct(StringComparer.Ordinal).Where(existing.Contains).ToList();
+			if (conflicts.Count > 0 && conflictMode == "error" && bind)
+			{
+				throw new McpToolException("solve_block: variable(s) already defined on the worksheet: " + string.Join(", ", conflicts) +
+					" (pass on_conflict:\"skip\" to bind only the rest)");
+			}
 			EnsureContentActive(ctx.ViewModel);
 			Point point = NextInsertionPoint(ctx.ViewModel);
 			McpReflect.SetProperty(ctx.ViewModel, "InsertionPoint", point);
@@ -1514,10 +1674,62 @@ internal static class McpLive
 			}
 			if (post != null && post.Count > 0)
 			{
-				result["post"] = EvaluatePostExpressions(ctx, post);
+				JsonArray warnings = new JsonArray();
+				AddSkippedPostWarnings(warnings, post, skipped);
+				int regionsBefore = CountTopLevelItems(ctx);
+				result["post"] = EvaluatePostExpressions(ctx, post, postInsert);
+				if (!postInsert)
+				{
+					int left = CountTopLevelItems(ctx) - regionsBefore;
+					if (left != 0)
+					{
+						warnings.Add(JsonValue.Create("post_insert:false could not remove " + left + " temporary post region(s)"));
+					}
+				}
+				if (warnings.Count > 0)
+				{
+					result["warnings"] = warnings;
+				}
 			}
 			return result;
 		});
+	}
+
+	/// <summary>
+	/// Warns when a post expression references a find variable that was not bound from this
+	/// solve (pre-existing definition, non-finite value or failed bind), so post would see
+	/// the stale/undefined value rather than the solved one.
+	/// </summary>
+	private static void AddSkippedPostWarnings(JsonArray warnings, IList<string> post, JsonObject skipped)
+	{
+		if (skipped == null || skipped.Count == 0)
+		{
+			return;
+		}
+		foreach (string expression in post)
+		{
+			foreach (string name in MathExpr.ExtractIdentifiers(expression))
+			{
+				if (!skipped.TryGetPropertyValue(name, out JsonNode reasonNode))
+				{
+					continue;
+				}
+				string reason = reasonNode?.ToString() ?? "";
+				string text = reason == "already defined"
+					? "post expression '" + expression + "' uses '" + name + "', which was already defined and was not bound from this solve"
+					: "post expression '" + expression + "' uses '" + name + "', which was not bound from this solve (" + reason + ")";
+				warnings.Add(JsonValue.Create(text));
+			}
+		}
+	}
+
+	private static int CountTopLevelItems(LiveContext ctx)
+	{
+		if (SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) && itemsObj is IEnumerable items)
+		{
+			return items.Cast<object>().Count();
+		}
+		return 0;
 	}
 
 	/// <summary>
@@ -1587,8 +1799,10 @@ internal static class McpLive
 	/// <summary>
 	/// Evaluates each post expression on the worksheet like mathcad_evaluate.  Failures are
 	/// reported inside the item (and the failed region is rolled back), never thrown.
+	/// With keepRegions false (post_insert:false) each successful evaluation region is deleted
+	/// again after its result is read, and the item reports region -1.
 	/// </summary>
-	private static JsonArray EvaluatePostExpressions(LiveContext ctx, IList<string> post)
+	private static JsonArray EvaluatePostExpressions(LiveContext ctx, IList<string> post, bool keepRegions = true)
 	{
 		JsonArray items = new JsonArray();
 		foreach (string expression in post)
@@ -1600,7 +1814,7 @@ internal static class McpLive
 			try
 			{
 				string sexpr = MathExpr.ToEvaluationSExpression(expression, null);
-				JsonObject evaluated = EvaluateCore(ctx, expression, sexpr, "");
+				JsonObject evaluated = EvaluateCore(ctx, expression, sexpr, "", out object evalItem);
 				bool ok = !HasError(evaluated);
 				entry["ok"] = ok;
 				if (ok && evaluated.TryGetPropertyValue("value", out JsonNode valueNode) && valueNode != null)
@@ -1616,11 +1830,26 @@ internal static class McpLive
 				}
 				if (!ok)
 				{
+					entry["value"] = null;
 					entry["error"] = evaluated["error"]?.ToString() ?? "evaluation failed";
 					if (evaluated.TryGetPropertyValue("hint", out JsonNode hintNode) && hintNode != null)
 					{
 						entry["hint"] = hintNode.ToString();
 					}
+					entry["region"] = evaluated.TryGetPropertyValue("region", out JsonNode failedRegion) && failedRegion != null
+						? failedRegion.DeepClone()
+						: JsonValue.Create(-1);
+					entry["rolledBack"] = evaluated.TryGetPropertyValue("rolledBack", out JsonNode rolledNode) && rolledNode != null
+						? rolledNode.DeepClone()
+						: JsonValue.Create(false);
+				}
+				else if (!keepRegions)
+				{
+					// Preview: the value has been read, drop the temporary evaluation region.
+					DeleteTopLevelItem(ctx, evalItem);
+					int stillAt = IndexOfItem(ctx.ViewModel, evalItem);
+					entry["region"] = stillAt;
+					entry["removed"] = stillAt < 0;
 				}
 				else if (evaluated.TryGetPropertyValue("region", out JsonNode regionNode) && regionNode != null)
 				{
@@ -1630,7 +1859,10 @@ internal static class McpLive
 			catch (Exception ex)
 			{
 				entry["ok"] = false;
+				entry["value"] = null;
 				entry["error"] = ex.Message;
+				entry["region"] = -1;
+				entry["rolledBack"] = false;
 			}
 			items.Add(entry);
 		}

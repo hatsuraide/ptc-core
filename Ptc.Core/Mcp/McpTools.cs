@@ -100,7 +100,7 @@ internal static class McpTools
 		 "Return info about the active worksheet, or {active:null} when none is active.",
 		 """{"type":"object","properties":{}}"""),
 		("mathcad_close_all",
-		 "Close all worksheets (save=save|prompt|discard, default discard); returns {ok, closed, remaining}.",
+		 "Close all worksheets (save default discard); a leftover blank Untitled counts as closed. {ok, closed, remaining}",
 		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
 		("mathcad_activate",
 		 "Bring a worksheet to the front; index/worksheet default to active. Returns {ok}.",
@@ -187,8 +187,11 @@ internal static class McpTools
 		 "List live regions (type, expression, result); solve blocks list guesses, constraints, solver, values.",
 		 WsSchema()),
 		("mathcad_delete_region",
-		 "Delete the region at 0-based index (default: active region) of the active/named sheet; returns {ok, deleted}.",
-		 """{"type":"object","properties":{"index":{"type":"integer","description":"0-based region index from mathcad_list_regions (default: active region); not a worksheet index"},"worksheet":""" + WorksheetNameSchema + """}}"""),
+		 "Delete one region by index (0-based), name (defined variable) or content (exact); default active region.",
+		 """{"type":"object","properties":{"index":{"type":"integer","description":"0-based region index from mathcad_list_regions (default: active region); not a worksheet index"},""" +
+			"\"name\":{\"type\":\"string\",\"description\":\"delete the definition region of this variable (e.g. x or f(x)); must match exactly one\"}," +
+			"\"content\":{\"type\":\"string\",\"description\":\"delete the region whose list_regions content equals this (trimmed); must match exactly one\"}," +
+			"\"worksheet\":" + WorksheetNameSchema + """},"description":"pass at most one of index, name, content"}"""),
 		("mathcad_evaluate_expression",
 		 "One-shot scratch worksheet: defines variables, evaluates expression, returns {ok, value, units}; scratch is discarded.",
 		 """{"type":"object","properties":{"expression":{"type":"string"},"variables":{"type":"object","description":"map of variable name to number or expression string"},"units":{"type":"string","description":"optional result units"}},"required":["expression"]}"""),
@@ -220,10 +223,12 @@ internal static class McpTools
 		 "Insert raw equation-editor s-expression as a live region (escape hatch); returns {ok, region, content, value?, error?}.",
 		 WsSchema("\"sexpr\":{\"type\":\"string\"}", "sexpr")),
 		("mathcad_solve_block",
-		 "Solve block; bind (default true) defines solved vars, post evaluates exprs; returns {values, bound, post?}.",
+		 "Solve block + bind solved vars; errors if a guess/find name exists (on_conflict:skip binds rest); post evaluates.",
 		 WsSchema("\"guesses\":{\"type\":\"object\",\"additionalProperties\":{}},\"constraints\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"find\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}," +
-			"\"bind\":{\"type\":\"boolean\",\"description\":\"default true: define each solved variable as name := value after the block (existing definitions are skipped)\"}," +
-			"\"post\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"expressions evaluated on the worksheet after binding; per-item {expression, ok, value?, error?}\"}", "guesses,constraints,find")),
+			"\"bind\":{\"type\":\"boolean\",\"description\":\"default true: define each solved variable as name := value after the block\"}," +
+			"\"on_conflict\":{\"type\":\"string\",\"enum\":[\"error\",\"skip\"],\"description\":\"default error: fail (nothing created) if a guess/find name is already defined; skip: bind only the rest (skippedBindings; warnings if post uses a skipped name)\"}," +
+			"\"post\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"expressions evaluated on the worksheet after binding; per-item {expression, ok, value?, error?, region}\"}," +
+			"\"post_insert\":{\"type\":\"boolean\",\"description\":\"default true: keep post evaluation regions; false: preview only (regions removed, region -1)\"}", "guesses,constraints,find")),
 		("mathcad_quit",
 		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
 		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
@@ -266,11 +271,50 @@ internal static class McpTools
 
 	private static readonly object CallLock = new object();
 
+	/// <summary>
+	/// Evaluation-style tools whose failures must always carry the structured JSON payload
+	/// (ok:false, error, value, units, region, rolledBack) instead of a bare text message.
+	/// isError stays true: McpServer flags any ok:false payload.
+	/// </summary>
+	private static readonly HashSet<string> StructuredFailureTools = new HashSet<string>(StringComparer.Ordinal)
+	{
+		"mathcad_evaluate", "mathcad_evaluate_expression", "mathcad_insert_derivative", "mathcad_insert_integral",
+		"mathcad_insert_sum", "mathcad_insert_product", "mathcad_insert_limit", "mathcad_symbolic"
+	};
+
+	public static bool HasStructuredFailures(string name) => StructuredFailureTools.Contains(name ?? "");
+
+	/// <summary>Structured ok:false payload for a failure whose region outcome is unknown (e.g. tool timeout).</summary>
+	public static string FailureJson(string error)
+	{
+		return Json(new JsonObject
+		{
+			["ok"] = false,
+			["error"] = error ?? "",
+			["value"] = null,
+			["units"] = ""
+		});
+	}
+
 	public static string Call(string name, JsonObject args)
 	{
 		lock (CallLock)
 		{
-			return CallCore(name, args);
+			if (!StructuredFailureTools.Contains(name))
+			{
+				return CallCore(name, args);
+			}
+			try
+			{
+				return CallCore(name, args);
+			}
+			catch (Exception ex)
+			{
+				// Thrown before a region was left on the sheet (bad arguments, parse errors, rejected
+				// expression, worksheet not found); post-insert failures roll back in McpLive.
+				string message = ex is McpToolException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
+				return Json(McpLive.FailurePayload(message));
+			}
 		}
 	}
 
@@ -297,11 +341,24 @@ internal static class McpTools
 			int before = WorksheetCount(app);
 			McpReflect.Invoke(app, "CloseAll", saveOption);
 			int after = WorksheetCount(app);
+			// Mathcad keeps/recreates one pristine blank Untitled sheet after the last close:
+			// that is success, not a leftover.
+			if (after == 0 || RemainingArePristineBlank(app))
+			{
+				return Json(new JsonObject
+				{
+					["ok"] = true,
+					["closed"] = before,
+					["remaining"] = 0,
+					["pristine_blank"] = after > 0
+				});
+			}
 			return Json(new JsonObject
 			{
-				["ok"] = after == 0,
-				["closed"] = before - after,
-				["remaining"] = after
+				["ok"] = false,
+				["closed"] = Math.Max(0, before - after),
+				["remaining"] = after,
+				["pristine_blank"] = false
 			});
 		}
 		case "mathcad_activate":
@@ -543,7 +600,14 @@ internal static class McpTools
 			{
 				regionIndex = ParseIntNode(regionNode, "index");
 			}
-			return Json(McpLive.DeleteRegion(ws, regionIndex));
+			string regionName = StrArg(args, "name");
+			string regionContent = StrArg(args, "content");
+			int selectorCount = (regionIndex.HasValue ? 1 : 0) + (regionName != null ? 1 : 0) + (regionContent != null ? 1 : 0);
+			if (selectorCount > 1)
+			{
+				throw new McpToolException("pass only one of index, name or content");
+			}
+			return Json(McpLive.DeleteRegion(ws, regionIndex, regionName, regionContent));
 		}
 		case "mathcad_evaluate_expression":
 		{
@@ -709,7 +773,17 @@ internal static class McpTools
 					}
 				}
 			}
-			return Json(McpLive.SolveBlock(ws, guessesObj, constraintsArr, findArr, bind, post));
+			string onConflict = (StrArg(args, "on_conflict") ?? "error").Trim().ToLowerInvariant();
+			if (onConflict.Length == 0)
+			{
+				onConflict = "error";
+			}
+			if (onConflict != "error" && onConflict != "skip")
+			{
+				throw new McpToolException("on_conflict must be \"error\" or \"skip\"");
+			}
+			bool postInsert = BoolArg(args, "post_insert", true);
+			return Json(McpLive.SolveBlock(ws, guessesObj, constraintsArr, findArr, bind, post, onConflict, postInsert));
 		}
 		case "mathcad_quit":
 			return Json(Quit(args));
@@ -1006,6 +1080,9 @@ internal static class McpTools
 			["ok"] = canQuit,
 			["was_running"] = true,
 			["closed"] = closed,
+			// A pristine blank Untitled sheet Mathcad recreates after the last close is not a leftover.
+			["remaining"] = pristineOk ? 0 : leftOpen,
+			["pristine_blank"] = pristineOk,
 			["close_failures"] = failed,
 			["graceful"] = canQuit,
 			["forced_kill"] = false
@@ -1643,15 +1720,17 @@ internal static class McpTools
 		"Other ways: mathcad_open {path} (omit path for untitled), mathcad_save, mathcad_save_as {path}, mathcad_close {save?}.\n" +
 		"index is 0-based (mathcad_list_worksheets); omit index/worksheet to act on the active worksheet.\n" +
 		"mathcad_close defaults to save:\"discard\"; pass save:\"save\" or save:\"prompt\" to keep changes.\n" +
-		"mathcad_close_all and mathcad_quit also default to save:\"discard\".\n" +
+		"mathcad_close_all and mathcad_quit also default to save:\"discard\"; the blank Untitled sheet Mathcad keeps afterwards counts as closed (remaining:0, pristine_blank:true).\n" +
 		"recalculate after edits: mathcad_recalculate; pause/resume with mathcad_pause / mathcad_resume.\n" +
 		"mathcad_status and mathcad_list_worksheets show which worksheet is active.\n" +
 		"authoring: mathcad_define {name, expression, units?} inserts a live definition name := expression (name may be f(x)).\n" +
 		"mathcad_evaluate {expression, units?} inserts an evaluation, recalculates and returns {ok, value, units, error?}.\n" +
 		"mathcad_insert_text {text, style?} inserts text; mathcad_list_regions lists live regions with expressions and results\n" +
 		"(solve blocks: type solveBlock with guesses, constraints, solver and values).\n" +
-		"mathcad_delete_region {index?} deletes the region at the 0-based region index (default: active region); returns {ok, deleted}.\n" +
+		"mathcad_delete_region {index? | name? | content?} deletes one region: 0-based index (default: active region), name = defined variable (x or f(x)),\n" +
+		"  content = exact list_regions content; zero or several matches is an error; pass only one selector. Returns {ok, deleted}.\n" +
 		"Failed evaluations (ok:false) are removed from the sheet (region:-1, rolledBack:true); undefined-name errors add hint naming the symbol.\n" +
+		"Evaluation tools always fail with the JSON payload {ok:false, error, value:null, units, hint?, region, rolledBack}; region:-1 means nothing was left.\n" +
 		"one-shot: mathcad_evaluate_expression {expression, variables?, units?} defines variables in a scratch worksheet, evaluates, returns {ok, value, units}, and discards the scratch.\n" +
 		"Expressions use Mathcad Prime syntax: + - * / ^, parentheses, unary minus, sqrt, abs, sin, cos, tan, exp, ln, log, pi, comparisons and function calls.\n" +
 		"values: mathcad_set_value, mathcad_set_string, mathcad_set_sexpr, mathcad_set_matrix, mathcad_set_values.\n" +
@@ -1663,8 +1742,11 @@ internal static class McpTools
 		"mathcad_insert_sum / mathcad_insert_product {expression, variable, lower, upper}, mathcad_insert_limit {expression, variable, approach, side?} insert evaluations.\n" +
 		"mathcad_symbolic {expression, keywords?} inserts a symbolic evaluation (keywords e.g. expand, factor, simplify, solve); returns value/resultText.\n" +
 		"mathcad_solve_block {guesses, constraints, find} creates a solve block: guesses {x:1,y:1}, constraints ['x + y = 10','x - y = 2'], find ['x','y']; returns {values}.\n" +
-		"  bind (default true) then defines each solved variable as x := value after the block (names already defined are listed in skippedBindings),\n" +
-		"  so later mathcad_evaluate calls can use them; post ['x*y'] evaluates expressions afterwards -> post [{expression, ok, value?, resultText?, error?}]; bind:false skips both.\n" +
+		"  bind (default true) then defines each solved variable as x := value after the block, so later mathcad_evaluate calls can use them.\n" +
+		"  on_conflict (default \"error\"): if a guess/find name is already defined the call fails and nothing is created; \"skip\" binds only the rest\n" +
+		"  (skipped names in skippedBindings) and adds warnings when a post expression uses a skipped name (post would see the old definition).\n" +
+		"  post ['x*y'] evaluates expressions afterwards -> post [{expression, ok, value?, resultText?, error?, region}]; bind:false skips both.\n" +
+		"  post_insert (default true) keeps the post regions; post_insert:false is a preview: values are returned, regions removed (region:-1).\n" +
 		"mathcad_insert_derivative needs the differentiation variable defined on the worksheet first (e.g. mathcad_define x := 1).\n" +
 		"mathcad_insert_raw {sexpr} inserts any raw equation-editor s-expression (escape hatch for constructs without a named tool); read-back guarded like all insert tools.\n" +
 		"Malformed input fails with isError=true and leaves no placeholder region; the worksheet stays usable.\n" +

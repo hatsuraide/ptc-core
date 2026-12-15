@@ -712,6 +712,11 @@ internal static class McpServer
 		catch (Exception ex)
 		{
 			text = ex is McpToolException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
+			if (McpTools.HasStructuredFailures(name))
+			{
+				// Timeout / worker rejection: keep the JSON shape (region outcome is unknown here).
+				text = McpTools.FailureJson(text);
+			}
 			isError = true;
 		}
 		return BuildResult(idNode, new JsonObject

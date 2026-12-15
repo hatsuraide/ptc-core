@@ -985,6 +985,10 @@ internal static class McpLive
 		{
 			LiveContext ctx = ResolveLive(realWs);
 			JsonArray regions = new JsonArray();
+			// Top-level variable definitions (name -> rendered RHS + numeric value when it is a plain
+			// number), used to report solve-block binding provenance after the scan.
+			Dictionary<string, List<(double? value, string text)>> definitions = new Dictionary<string, List<(double? value, string text)>>(StringComparer.Ordinal);
+			List<JsonObject> solveBlocks = new List<JsonObject>();
 			if (SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) && itemsObj is IEnumerable items)
 			{
 				int index = 0;
@@ -1001,6 +1005,7 @@ internal static class McpLive
 					else if (item.GetType().Name.Contains("SolveBlock", StringComparison.Ordinal))
 					{
 						DescribeSolveBlock(region, item);
+						solveBlocks.Add(region);
 					}
 					else if (McpReflect.TryGetProperty(item, "EquationSExpression", out object sexprObj))
 					{
@@ -1029,6 +1034,12 @@ internal static class McpLive
 								}
 							}
 						}
+						// A region with an error keeps any cached value, but status tells consumers not to trust it.
+						region["status"] = HasError(region) ? "error" : "ok";
+						if (head == ":=" || head == "@GLOBAL_DEF")
+						{
+							RecordDefinition(definitions, sexpr, region);
+						}
 					}
 					else if (McpReflect.TryGetProperty(item, "Document", out object docObj) || McpReflect.TryGetProperty(item, "TextRange", out _))
 					{
@@ -1046,6 +1057,10 @@ internal static class McpLive
 					regions.Add(region);
 					index++;
 				}
+			}
+			foreach (JsonObject solveRegion in solveBlocks)
+			{
+				AddSolveProvenance(solveRegion, definitions);
 			}
 			return new JsonObject
 			{
@@ -1170,10 +1185,152 @@ internal static class McpLive
 					}
 				}
 			}
+			if (!HasError(region))
+			{
+				// The solver often has no error text of its own when a constraint/guess is broken
+				// (e.g. it references a deleted variable): look at the block and its children too.
+				string blockError = SolveBlockChildError(sb, guessItems, constraintItems);
+				if (blockError.Length > 0)
+				{
+					region["error"] = blockError;
+				}
+				else if (!region.ContainsKey("values"))
+				{
+					region["error"] = solverItem == null
+						? "solve block has no solver (find) expression"
+						: "solve block produced no values";
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			if (!HasError(region))
+			{
+				region["error"] = "could not read solve block: " + ex.Message;
+			}
+		}
+		region["status"] = HasError(region) ? "error" : "ok";
+	}
+
+	/// <summary>First error reported by the solve block itself, a guess or a constraint; "" when none.</summary>
+	private static string SolveBlockChildError(object sb, List<object> guessItems, List<object> constraintItems)
+	{
+		string own = ReadError(sb);
+		if (own.Length > 0)
+		{
+			return own;
+		}
+		foreach ((string label, List<object> list) in new[] { ("guess", guessItems), ("constraint", constraintItems) })
+		{
+			if (list == null)
+			{
+				continue;
+			}
+			foreach (object child in list)
+			{
+				string error = ReadError(child);
+				if (error.Length > 0)
+				{
+					string text = MathExpr.RenderSExpr(ReadBack(child)).Trim();
+					return text.Length > 0 ? label + " '" + text + "': " + error : label + ": " + error;
+				}
+			}
+		}
+		return "";
+	}
+
+	/// <summary>Records a top-level variable definition (functions are ignored) for solve-block provenance.</summary>
+	private static void RecordDefinition(Dictionary<string, List<(double? value, string text)>> definitions, string sexpr, JsonObject region)
+	{
+		try
+		{
+			string name = MathExpr.DefinitionName(sexpr, out bool isFunction);
+			if (string.IsNullOrEmpty(name) || isFunction)
+			{
+				return;
+			}
+			string rendered = region["content"]?.ToString() ?? MathExpr.RenderSExpr(sexpr);
+			int assign = rendered.IndexOf(":=", StringComparison.Ordinal);
+			string text = assign >= 0 ? rendered.Substring(assign + 2).Trim() : rendered.Trim();
+			double? value = null;
+			if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double numeric) && double.IsFinite(numeric))
+			{
+				value = numeric;
+			}
+			else if (region["value"] is JsonValue regionValue && regionValue.TryGetValue<double>(out double evaluated) && double.IsFinite(evaluated))
+			{
+				value = evaluated;
+			}
+			if (!definitions.TryGetValue(name, out List<(double? value, string text)> list))
+			{
+				list = new List<(double? value, string text)>();
+				definitions[name] = list;
+			}
+			list.Add((value, text));
 		}
 		catch (Exception)
 		{
 		}
+	}
+
+	/// <summary>
+	/// Adds bound / skippedBindings / unbound (and warnings) to a solved solve-block region by
+	/// comparing each solved unknown with the worksheet's top-level definition of the same name
+	/// (relative tolerance 1e-9).  Skipped for blocks with an error (their values are not trusted).
+	/// </summary>
+	private static void AddSolveProvenance(JsonObject region, Dictionary<string, List<(double? value, string text)>> definitions)
+	{
+		if (HasError(region) || region["values"] is not JsonObject values || values.Count == 0)
+		{
+			return;
+		}
+		JsonArray bound = new JsonArray();
+		JsonArray skipped = new JsonArray();
+		JsonArray unbound = new JsonArray();
+		JsonArray warnings = new JsonArray();
+		foreach (KeyValuePair<string, JsonNode> kv in values)
+		{
+			if (kv.Value is not JsonValue solvedNode || !solvedNode.TryGetValue<double>(out double solved))
+			{
+				continue;
+			}
+			if (!definitions.TryGetValue(kv.Key, out List<(double? value, string text)> defs) || defs.Count == 0)
+			{
+				unbound.Add(JsonValue.Create(kv.Key));
+				continue;
+			}
+			if (defs.Any(d => d.value.HasValue && NearlyEqual(d.value.Value, solved)))
+			{
+				bound.Add(JsonValue.Create(kv.Key));
+				continue;
+			}
+			skipped.Add(JsonValue.Create(kv.Key));
+			string defined = defs[defs.Count - 1].text;
+			warnings.Add(JsonValue.Create("solve block solved " + kv.Key + " = " + solved.ToString("R", CultureInfo.InvariantCulture) +
+				" but the worksheet defines " + kv.Key + " := " + (defined.Length > 0 ? defined : "?") + " (not bound)"));
+		}
+		region["bound"] = bound;
+		if (skipped.Count > 0)
+		{
+			region["skippedBindings"] = skipped;
+		}
+		if (unbound.Count > 0)
+		{
+			region["unbound"] = unbound;
+		}
+		if (warnings.Count > 0)
+		{
+			region["warnings"] = warnings;
+		}
+	}
+
+	private static bool NearlyEqual(double a, double b)
+	{
+		if (a == b)
+		{
+			return true;
+		}
+		return Math.Abs(a - b) <= 1e-9 * Math.Max(Math.Abs(a), Math.Abs(b));
 	}
 
 	private static JsonNode DescribeGuess(string sexpr)

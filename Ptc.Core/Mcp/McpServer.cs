@@ -706,9 +706,12 @@ internal static class McpServer
 			text = RunTool(name, args);
 			if (PayloadIsError(text))
 			{
-				isError = true;
-				// Every failure reaches the client as JSON with at least {ok:false, error}.
+				// Structured failure payload: a normal tool result (isError:false) so clients read
+				// {ok:false, error, ...} directly instead of an "Error: {...}" exception string.
+				// Non-JSON text is wrapped as {ok:false, error, tool} and is a real error.
+				bool structured = IsJsonObject(text);
 				text = McpTools.NormalizeErrorPayload(name, text);
+				isError = !structured;
 			}
 		}
 		catch (Exception ex)
@@ -723,7 +726,9 @@ internal static class McpServer
 				// {ok:false, error, tool, ...details} (details e.g. solve_block conflicts).
 				text = McpTools.ErrorJson(name, ex);
 			}
-			isError = true;
+			// Deliberate tool failures (bad argument values, conflicts, region not found, ...) are
+			// normal results; timeouts, worker rejection and unexpected exceptions stay isError:true.
+			isError = ex is not McpToolException toolEx || toolEx.Unexpected;
 		}
 		return BuildResult(idNode, new JsonObject
 		{
@@ -734,6 +739,18 @@ internal static class McpServer
 			}),
 			["isError"] = isError
 		});
+	}
+
+	private static bool IsJsonObject(string text)
+	{
+		try
+		{
+			return JsonNode.Parse(text ?? "") is JsonObject;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
 	}
 
 	private static bool PayloadIsError(string text)
@@ -774,7 +791,7 @@ internal static class McpServer
 		if (workers > MaxToolWorkers)
 		{
 			Interlocked.Decrement(ref _activeWorkers);
-			throw new McpToolException("tool '" + name + "' rejected: " + MaxToolWorkers + " tool calls are already running or timed out; retry shortly");
+			throw new McpToolException("tool '" + name + "' rejected: " + MaxToolWorkers + " tool calls are already running or timed out; retry shortly") { Unexpected = true };
 		}
 		string result = null;
 		Exception error = null;
@@ -802,7 +819,7 @@ internal static class McpServer
 		{
 			int seconds = McpHost.ToolTimeoutMs / 1000;
 			CoreLogger.Write("mcp", "tool " + name + " timed out after " + seconds + "s");
-			throw new McpToolException("tool '" + name + "' timed out after " + seconds + "s; outcome unknown (the call may still complete)");
+			throw new McpToolException("tool '" + name + "' timed out after " + seconds + "s; outcome unknown (the call may still complete)") { Unexpected = true };
 		}
 		if (error != null)
 		{
@@ -810,7 +827,7 @@ internal static class McpServer
 			{
 				throw error;
 			}
-			throw new McpToolException(error.GetType().Name + ": " + error.Message);
+			throw new McpToolException(error.GetType().Name + ": " + error.Message) { Unexpected = true };
 		}
 		return result;
 	}

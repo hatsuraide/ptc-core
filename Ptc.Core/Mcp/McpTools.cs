@@ -26,6 +26,13 @@ internal sealed class McpToolException : Exception
 
 	/// <summary>Optional extra fields for the client-facing error JSON; never contains ok/error.</summary>
 	public JsonObject Details { get; }
+
+	/// <summary>
+	/// True for transport-level failures (timeout, worker rejection, wrapped unexpected exception):
+	/// the MCP result is sent with isError:true.  Deliberate tool failures leave this false and
+	/// reach the client as a normal {ok:false, error, ...} result.
+	/// </summary>
+	public bool Unexpected { get; init; }
 }
 
 /// <summary>
@@ -194,7 +201,7 @@ internal static class McpTools
 		 "Insert a live text region (style textbox default, or block/paragraph); returns {ok, region, text}.",
 		 WsSchema("\"text\":{\"type\":\"string\"},\"style\":{\"type\":\"string\",\"enum\":[\"textbox\",\"block\",\"paragraph\"]}", "text")),
 		("mathcad_list_regions",
-		 "List live regions (type, expression, result); solve blocks list guesses, constraints, solver, values.",
+		 "List live regions (type, content, value, status ok|error); solve blocks add guesses, constraints, values, bound/unbound/skippedBindings.",
 		 WsSchema()),
 		("mathcad_delete_region",
 		 "Delete one region by index, name or exact content; returns {ok, deleted (0-based region index), count, warnings?}.",
@@ -238,7 +245,7 @@ internal static class McpTools
 			"\"bind\":{\"type\":\"boolean\",\"description\":\"default true: define each solved variable as name := value after the block\"}," +
 			"\"on_conflict\":{\"type\":\"string\",\"enum\":[\"error\",\"skip\"],\"description\":\"default error: fail with {ok:false, error, conflicts} (nothing created) if a guess/find name is already defined; skip: bind only the rest (skippedBindings; warnings if post uses a skipped name)\"}," +
 			"\"post\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"expressions evaluated on the worksheet after binding; per-item {expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}\"}," +
-			"\"post_insert\":{\"type\":\"boolean\",\"description\":\"default true: keep post evaluation regions; false: preview only (regions removed, region -1)\"}", "guesses,constraints,find")),
+			"\"post_insert\":{\"type\":\"boolean\",\"description\":\"default true: keep post evaluation regions; false: preview only (regions removed; items have region -1, removed:true)\"}", "guesses,constraints,find")),
 		("mathcad_quit",
 		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
 		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
@@ -246,8 +253,8 @@ internal static class McpTools
 		 "Create worksheet, save to path and set title (default: file name), returns {index, name, fullName, title, active}.",
 		 """{"type":"object","properties":{"path":{"type":"string","description":"optional .mcdx/.mctx path to save the new worksheet to"},"title":{"type":"string","description":"optional title; default file name without extension, else Untitled"}}}"""),
 		("mathcad_help",
-		 "Return a short cheat sheet of the embedded Mathcad MCP tools, defaults and typical workflow.",
-		 """{"type":"object","properties":{}}""")
+		 "No tool: compact index (workflow, defaults, error shape, tools by group). tool: that tool's args and return fields.",
+		 """{"type":"object","properties":{"tool":{"type":"string","description":"tool name (mathcad_ prefix optional) for per-tool details; omit for the index"}}}""")
 	};
 
 	public static bool IsKnownTool(string name)
@@ -284,7 +291,8 @@ internal static class McpTools
 	/// <summary>
 	/// Evaluation-style tools whose failures must always carry the structured JSON payload
 	/// (ok:false, error, value, units, region, rolledBack) instead of a bare text message.
-	/// isError stays true: McpServer flags any ok:false payload.
+	/// ok:false payloads are sent as normal tool results (isError:false); only timeouts and
+	/// unexpected exceptions set isError:true (see McpServer.HandleToolCall).
 	/// </summary>
 	private static readonly HashSet<string> StructuredFailureTools = new HashSet<string>(StringComparer.Ordinal)
 	{
@@ -400,11 +408,17 @@ internal static class McpTools
 			{
 				return CallCore(name, args);
 			}
-			catch (Exception ex)
+			catch (McpToolException ex) when (!ex.Unexpected)
 			{
 				// Thrown before a region was left on the sheet (bad arguments, parse errors, rejected
 				// expression, worksheet not found); post-insert failures roll back in McpLive.
 				return Json(McpLive.FailurePayload(ErrorMessage(ex)));
+			}
+			catch (Exception ex) when (ex is not McpToolException)
+			{
+				// Unexpected (COM/reflection/...) failure: McpServer reports it with isError:true,
+				// still as the structured evaluation payload.
+				throw new McpToolException(ErrorMessage(ex)) { Unexpected = true };
 			}
 		}
 	}
@@ -881,7 +895,7 @@ internal static class McpTools
 		case "mathcad_workspace_create":
 			return Json(WorkspaceCreate(args));
 		case "mathcad_help":
-			return Json(new JsonObject { ["help"] = HelpText });
+			return Json(Help(args));
 		default:
 			throw new McpToolException("unknown tool: " + name);
 		}
@@ -1806,46 +1820,182 @@ internal static class McpTools
 
 	// ------------------------------------------------------------------ workspace
 
+	/// <summary>Compact index returned by mathcad_help without a tool argument.</summary>
 	private const string HelpText =
-		"create/open/save/close: mathcad_workspace_create {path?, title?} creates, saves and titles a new worksheet (best first call).\n" +
-		"Other ways: mathcad_open {path} (omit path for untitled), mathcad_save, mathcad_save_as {path}, mathcad_close {save?}.\n" +
-		"index is 0-based (mathcad_list_worksheets); omit index/worksheet to act on the active worksheet.\n" +
-		"mathcad_close defaults to save:\"discard\"; pass save:\"save\" or save:\"prompt\" to keep changes.\n" +
-		"mathcad_close_all and mathcad_quit also default to save:\"discard\"; the blank Untitled sheet Mathcad keeps afterwards counts as closed (remaining:0, pristine_blank:true).\n" +
-		"recalculate after edits: mathcad_recalculate; pause/resume with mathcad_pause / mathcad_resume.\n" +
-		"mathcad_status and mathcad_list_worksheets show which worksheet is active.\n" +
-		"authoring: mathcad_define {name, expression, units?} inserts a live definition name := expression (name may be f(x)).\n" +
-		"mathcad_evaluate {expression, units?} inserts an evaluation, recalculates and returns {ok, value, units, error?}.\n" +
-		"mathcad_insert_text {text, style?} inserts text; mathcad_list_regions lists live regions with expressions and results\n" +
-		"(solve blocks: type solveBlock with guesses, constraints, solver and values).\n" +
-		"mathcad_delete_region {index? | name? | content?} deletes one region: 0-based index (default: active region), name = defined variable (x or f(x)),\n" +
-		"  content = exact list_regions content; zero or several matches is an error; pass only one selector.\n" +
-		"  Returns {ok, deleted, count, warnings?}: deleted = 0-based index of the removed region; warnings when a deleted definition is still referenced.\n" +
-		"Failed evaluations (ok:false) are removed from the sheet (region:-1, rolledBack:true); undefined-name errors add hint naming the symbol.\n" +
-		"Evaluation tools always fail with the JSON payload {ok:false, error, value:null, units, hint?, region, rolledBack}; region:-1 means nothing was left.\n" +
-		"one-shot: mathcad_evaluate_expression {expression, variables?, units?} defines variables in a scratch worksheet, evaluates, returns {ok, value, units}, and discards the scratch.\n" +
-		"Expressions use Mathcad Prime syntax: + - * / ^, parentheses, unary minus, sqrt, abs, sin, cos, tan, exp, ln, log, pi, comparisons and function calls.\n" +
-		"values: mathcad_set_value, mathcad_set_string, mathcad_set_sexpr, mathcad_set_matrix, mathcad_set_values.\n" +
-		"reads: mathcad_get_value, mathcad_get_value_as, mathcad_get_string, mathcad_get_sexpr, mathcad_get_matrix.\n" +
-		"alias-based value tools need Input Control / Output Control regions in the worksheet; discover aliases with mathcad_inputs / mathcad_outputs.\n" +
-		"Linux paths like /tmp/x.mcdx map to Z:\\tmp\\x.mcdx automatically.\n" +
-		"constructs: mathcad_define_matrix {name, values} defines a matrix/vector; mathcad_define_range {name, start, end, step?} defines a range.\n" +
-		"mathcad_insert_derivative {expression, variable, order?}, mathcad_insert_integral {expression, variable, lower?, upper?} (omit bounds for indefinite),\n" +
-		"mathcad_insert_sum / mathcad_insert_product {expression, variable, lower, upper}, mathcad_insert_limit {expression, variable, approach, side?} insert evaluations.\n" +
-		"mathcad_symbolic {expression, keywords?} inserts a symbolic evaluation (keywords e.g. expand, factor, simplify, solve); returns value/resultText.\n" +
-		"mathcad_solve_block {guesses, constraints, find} creates a solve block: guesses {x:1,y:1}, constraints ['x + y = 10','x - y = 2'], find ['x','y'].\n" +
-		"  returns {ok, values, value, resultText, region, bound, skippedBindings?, post?, warnings?}.\n" +
-		"  bind (default true) then defines each solved variable as x := value after the block, so later mathcad_evaluate calls can use them.\n" +
-		"  on_conflict (default \"error\"): if a guess/find name is already defined the call fails with {ok:false, error, conflicts:[...]} and nothing is created;\n" +
-		"  \"skip\" binds only the rest (skipped names in skippedBindings) and adds warnings when a post expression uses a skipped name (old definition).\n" +
-		"  post ['x*y'] evaluates expressions afterwards -> post [{expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}]; bind:false skips both.\n" +
-		"  post_insert (default true) keeps the post regions; post_insert:false is a preview: values are returned, regions removed (region:-1).\n" +
-		"mathcad_insert_derivative needs the differentiation variable defined on the worksheet first (e.g. mathcad_define x := 1).\n" +
-		"mathcad_insert_raw {sexpr} inserts any raw equation-editor s-expression (escape hatch for constructs without a named tool); read-back guarded like all insert tools.\n" +
-		"Malformed input fails with isError=true and leaves no placeholder region; the worksheet stays usable.\n" +
-		"Typical flow: workspace_create -> mathcad_define (variables) -> mathcad_evaluate -> mathcad_list_regions -> save -> close.\n" +
-		"Reading .mcdx packages on disk is not part of this server; mathcad_list_regions reads the live open sheet.\n" +
-		"Every failed call returns isError=true and the JSON payload {ok:false, error, tool?, ...} (evaluation tools add value, units, hint?, region, rolledBack).";
+		"Flow: mathcad_workspace_create -> mathcad_define -> mathcad_evaluate / mathcad_solve_block -> mathcad_list_regions -> mathcad_save -> mathcad_close.\n" +
+		"Defaults: omit index/worksheet to act on the active worksheet (index is 0-based); close/close_all/quit default to save:\"discard\".\n" +
+		"Errors: failures are normal results {ok:false, error, tool?, ...} (isError:false); isError:true only for timeouts and unexpected exceptions.\n" +
+		"Expressions use Mathcad Prime syntax (+ - * / ^, sqrt, sin, ln, pi, f(x), comparisons); Linux paths /tmp/x map to Z:\\tmp\\x.\n" +
+		"Details: mathcad_help {tool:\"<name>\"} gives one tool's arguments and return fields. Tools (prefix mathcad_):\n" +
+		"  worksheets: workspace_create, open, open_ex, list_worksheets, active_worksheet, activate, save, save_as, close, close_all, quit, status, visible, set_title\n" +
+		"  calculation: recalculate, pause, resume, set_calculation_timeout\n" +
+		"  authoring: define, evaluate, insert_text, define_matrix, define_range, insert_raw, list_regions, delete_region\n" +
+		"  calculus/symbolic: insert_derivative, insert_integral, insert_sum, insert_product, insert_limit, symbolic\n" +
+		"  solving: solve_block, evaluate_expression (one-shot scratch worksheet)\n" +
+		"  input/output controls (by alias): inputs, outputs, set_value, set_string, set_sexpr, set_matrix, set_values, get_value, get_value_as,\n" +
+		"    get_input_value, get_string, get_sexpr, get_matrix, get_input_matrix, get_matrix_as\n" +
+		"  help: help";
+
+	private const string EvalFailure = "on failure: {ok:false, error, value:null, units, hint?, region:-1, rolledBack:true} (nothing left on the sheet)";
+
+	/// <summary>Per-tool return fields and notes for mathcad_help {tool}; arguments come from the input schema.</summary>
+	private static readonly Dictionary<string, string[]> HelpDetails = new Dictionary<string, string[]>(StringComparer.Ordinal)
+	{
+		["mathcad_workspace_create"] = new[] { "returns: {index, name, fullName, title, active}", "best first call: creates, saves (when path given) and titles a new worksheet" },
+		["mathcad_open"] = new[] { "returns: worksheet info {index, name, title, fullName, modified, readOnly, active}" },
+		["mathcad_close"] = new[] { "returns: {ok, closed}", "save defaults to \"discard\"; pass \"save\" or \"prompt\" to keep changes" },
+		["mathcad_close_all"] = new[] { "returns: {ok, closed, remaining}; the blank Untitled sheet left afterwards counts as closed (pristine_blank:true)" },
+		["mathcad_quit"] = new[] { "returns: close results; never force-kills Mathcad if a close failed or is pending" },
+		["mathcad_define"] = new[] { "returns: {ok, name, region}", "name may be a function f(x); units are multiplied into the definition" },
+		["mathcad_evaluate"] = new[] { "returns: {ok, value, units, region, error?}", EvalFailure, "undefined-name errors add hint naming the symbol" },
+		["mathcad_evaluate_expression"] = new[] { "returns: {ok, value, units}; the scratch worksheet is discarded", EvalFailure },
+		["mathcad_insert_text"] = new[] { "returns: {ok, region, text}" },
+		["mathcad_define_matrix"] = new[] { "returns: {ok, name, region, rows, columns, error?}" },
+		["mathcad_define_range"] = new[] { "returns: {ok, name, region, error?}", "start, step .. end when step is given" },
+		["mathcad_insert_derivative"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure, "the variable must be defined on the worksheet first (e.g. mathcad_define x := 1)" },
+		["mathcad_insert_integral"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure, "omit lower/upper for an indefinite integral" },
+		["mathcad_insert_sum"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
+		["mathcad_insert_product"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
+		["mathcad_insert_limit"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
+		["mathcad_symbolic"] = new[] { "returns: {ok, region, value, resultText, error?}", EvalFailure },
+		["mathcad_insert_raw"] = new[] { "returns: {ok, region, content, value?, error?}; escape hatch, read-back guarded (rejected input leaves no region)" },
+		["mathcad_list_regions"] = new[]
+		{
+			"returns: {count, regions:[{index, type, ...}]}; type math | text | solveBlock | <control type>",
+			"math: content, kind definition|evaluation, value?, units?, resultText?, error?, status ok|error",
+			"  status:\"error\" = the region has an error (e.g. undefined after a deletion); any value shown there is stale",
+			"solveBlock: guesses, constraints, solver, values, status ok|error, error? (also set when a constraint/guess is broken)",
+			"  provenance vs top-level definitions: bound [defined with the solved value], unbound [no definition],",
+			"  skippedBindings [defined with another value] + warnings [\"solve block solved H = ... but the worksheet defines H := 0.5 (not bound)\"]",
+			"text: content"
+		},
+		["mathcad_delete_region"] = new[]
+		{
+			"returns: {ok, deleted (0-based index of the removed region), count, warnings?}",
+			"pass one selector; zero or several name/content matches is an error; the sheet is recalculated afterwards",
+			"warnings name regions still referencing a deleted definition; mathcad_list_regions then shows them with status:\"error\""
+		},
+		["mathcad_solve_block"] = new[]
+		{
+			"returns: {ok, values, value, resultText, region, bound, skippedBindings?, post?, warnings?}",
+			"  bound {name: value} = x := value definitions inserted after the block; skippedBindings {name: reason}",
+			"  post [{expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}]; with post_insert:false items come back with region:-1 and removed:true",
+			"conflict (on_conflict \"error\"): {ok:false, error, conflicts:[...]}, nothing created; \"skip\" binds the rest and warns when post uses a skipped name"
+		},
+		["mathcad_set_values"] = new[] { "returns: {count, timeout_seconds, results:[per-item return codes]}" },
+		["mathcad_help"] = new[] { "returns: {help} (index) or {tool, help} (details for one tool)" }
+	};
+
+	/// <summary>Short meanings for arguments whose schema has no (short) description.</summary>
+	private static readonly Dictionary<string, string> HelpArgMeanings = new Dictionary<string, string>(StringComparer.Ordinal)
+	{
+		["alias"] = "input/output control alias (see mathcad_inputs / mathcad_outputs)",
+		["value"] = "value to set",
+		["units"] = "unit expression, e.g. m or kN",
+		["expr"] = "S-expression text",
+		["values"] = "rows of numbers [[1,2],[3,4]]",
+		["items"] = "array of {alias, type real|string|sexpr|matrix, value, units?}",
+		["path"] = "worksheet path (.mcdx/.mctx)",
+		["title"] = "worksheet title",
+		["seconds"] = "timeout in seconds",
+		["name"] = "variable name (definition left-hand side)",
+		["expression"] = "Mathcad expression, e.g. a*b + sqrt(c)",
+		["text"] = "text content",
+		["style"] = "textbox (default), block or paragraph",
+		["variable"] = "variable of the operation",
+		["order"] = "derivative order (default 1)",
+		["lower"] = "lower bound",
+		["upper"] = "upper bound",
+		["approach"] = "value the variable approaches",
+		["side"] = "two (default), left or right",
+		["keywords"] = "symbolic keywords, e.g. [\"simplify\"]",
+		["sexpr"] = "raw equation-editor s-expression",
+		["guesses"] = "initial guesses {x:1, y:1}",
+		["constraints"] = "relations [\"x + y = 10\", ...]",
+		["find"] = "unknowns to solve for [\"x\",\"y\"]",
+		["start"] = "range start",
+		["end"] = "range end",
+		["step"] = "optional second value of the range",
+		["on_conflict"] = "error (default) or skip when a guess/find name is already defined",
+		["post"] = "expressions evaluated after binding",
+		["post_insert"] = "default true; false = preview (post regions removed)"
+	};
+
+	/// <summary>mathcad_help: compact index, or one tool's description, arguments and return fields.</summary>
+	private static JsonObject Help(JsonObject args)
+	{
+		string tool = StrArg(args, "tool")?.Trim() ?? "";
+		if (tool.Length == 0)
+		{
+			return new JsonObject { ["help"] = HelpText };
+		}
+		string fullName = tool.StartsWith("mathcad_", StringComparison.Ordinal) ? tool : "mathcad_" + tool;
+		int defIndex = Array.FindIndex(ToolDefs, d => string.Equals(d.name, fullName, StringComparison.Ordinal));
+		if (defIndex < 0)
+		{
+			throw new McpToolException("unknown tool '" + tool + "'; call mathcad_help without tool for the list of tools");
+		}
+		(string name, string description, string schema) def = ToolDefs[defIndex];
+		List<string> lines = new List<string> { def.name + ": " + def.description };
+		JsonObject schemaObj = JsonNode.Parse(def.schema) as JsonObject;
+		JsonObject props = schemaObj?["properties"] as JsonObject;
+		HashSet<string> required = new HashSet<string>(StringComparer.Ordinal);
+		if (schemaObj?["required"] is JsonArray requiredArr)
+		{
+			foreach (JsonNode r in requiredArr)
+			{
+				if (r != null)
+				{
+					required.Add(r.ToString());
+				}
+			}
+		}
+		bool worksheetPair = props != null && props.ContainsKey("index") && props.ContainsKey("worksheet");
+		if (props == null || props.Count == 0)
+		{
+			lines.Add("args: none");
+		}
+		else
+		{
+			lines.Add("args (? = optional):");
+			if (worksheetPair)
+			{
+				lines.Add("  index?, worksheet?: target worksheet by 0-based index or name/path (default: active worksheet)");
+			}
+			foreach (KeyValuePair<string, JsonNode> prop in props)
+			{
+				if (worksheetPair && (prop.Key == "index" || prop.Key == "worksheet"))
+				{
+					continue;
+				}
+				string meaning = prop.Value?["description"]?.ToString();
+				if ((string.IsNullOrEmpty(meaning) || meaning.Length > 110) && HelpArgMeanings.TryGetValue(prop.Key, out string known))
+				{
+					meaning = known;
+				}
+				if (string.IsNullOrEmpty(meaning))
+				{
+					meaning = prop.Value?["type"]?.ToString() ?? "any";
+				}
+				lines.Add("  " + prop.Key + (required.Contains(prop.Key) ? "" : "?") + ": " + meaning);
+			}
+		}
+		if (HelpDetails.TryGetValue(def.name, out string[] details))
+		{
+			lines.AddRange(details);
+		}
+		else
+		{
+			int returnsAt = def.description.IndexOf("eturns", StringComparison.Ordinal);
+			lines.Add(returnsAt > 0 ? "returns: " + def.description.Substring(returnsAt + 6).Trim().TrimEnd('.') : "returns: see description");
+		}
+		lines.Add("failure: {ok:false, error, tool?, ...} as a normal result (isError:false)");
+		return new JsonObject
+		{
+			["tool"] = def.name,
+			["help"] = string.Join("\n", lines)
+		};
+	}
 
 	private static JsonObject WorkspaceCreate(JsonObject args)
 	{

@@ -96,6 +96,355 @@ internal static class MathExpr
 		return Parse(units).ToSExpr(unitLabels: true);
 	}
 
+	// ------------------------------------------------------------------ construct builders
+
+	public static string ToMatrixDefinitionSExpression(string name, double[][] rows)
+	{
+		if (string.IsNullOrWhiteSpace(name))
+		{
+			throw new McpToolException("name is required");
+		}
+		string trimmedName = name.Trim();
+		if (!IsIdentifier(trimmedName))
+		{
+			throw new McpToolException("invalid matrix name '" + trimmedName + "'");
+		}
+		if (rows == null || rows.Length == 0)
+		{
+			throw new McpToolException("values must be a non-empty 2D array");
+		}
+		int cols = rows[0]?.Length ?? 0;
+		if (cols == 0)
+		{
+			throw new McpToolException("values must be a non-empty 2D array");
+		}
+		StringBuilder cells = new StringBuilder();
+		for (int r = 0; r < rows.Length; r++)
+		{
+			if (rows[r] == null || rows[r].Length != cols)
+			{
+				throw new McpToolException("all matrix rows must have the same length");
+			}
+			for (int c = 0; c < cols; c++)
+			{
+				double value = rows[r][c];
+				if (!double.IsFinite(value))
+				{
+					throw new McpToolException($"values[{r}][{c}] must be a finite number");
+				}
+				cells.Append(' ').Append(NumberSExpression(value));
+			}
+		}
+		string matrix = "(@MATRIX " + rows.Length.ToString(CultureInfo.InvariantCulture) + " " +
+			cols.ToString(CultureInfo.InvariantCulture) + cells + ")";
+		return "(:= " + trimmedName + " " + matrix + ")";
+	}
+
+	public static string ToRangeDefinitionSExpression(string name, string start, string end, string step)
+	{
+		if (string.IsNullOrWhiteSpace(name))
+		{
+			throw new McpToolException("name is required");
+		}
+		string trimmedName = name.Trim();
+		if (!IsIdentifier(trimmedName))
+		{
+			throw new McpToolException("invalid range name '" + trimmedName + "'");
+		}
+		string startSexpr = ParseRequired(start, "start").ToSExpr(unitLabels: false);
+		string endSexpr = ParseRequired(end, "end").ToSExpr(unitLabels: false);
+		if (string.IsNullOrWhiteSpace(step))
+		{
+			return "(:= " + trimmedName + " (@RANGE " + startSexpr + " " + endSexpr + "))";
+		}
+		// STEPRANGE stores the first value, the second value (start + step) and the upper bound.
+		string stepSexpr = Parse(step).ToSExpr(unitLabels: false);
+		string secondSexpr = "(+ " + startSexpr + " " + stepSexpr + ")";
+		return "(:= " + trimmedName + " (@STEPRANGE " + startSexpr + " " + secondSexpr + " " + endSexpr + "))";
+	}
+
+	public static string ToDerivativeEvaluationSExpression(string expression, string variable, int order)
+	{
+		string body = ParseRequired(expression, "expression").ToSExpr(unitLabels: false);
+		string var = RequireIdentifier(variable, "variable");
+		string degree = order > 0
+			? order.ToString(CultureInfo.InvariantCulture)
+			: "@PLACEHOLDER";
+		if (order < 0 || order > 20)
+		{
+			throw new McpToolException("order must be an integer between 1 and 20");
+		}
+		return "(= (@DERIV " + var + " " + degree + " " + body + "))";
+	}
+
+	public static string ToIntegralEvaluationSExpression(string expression, string variable, string lower, string upper)
+	{
+		string body = ParseRequired(expression, "expression").ToSExpr(unitLabels: false);
+		string var = RequireIdentifier(variable, "variable");
+		bool hasLower = !string.IsNullOrWhiteSpace(lower);
+		bool hasUpper = !string.IsNullOrWhiteSpace(upper);
+		if (hasLower != hasUpper)
+		{
+			throw new McpToolException("both lower and upper are required for a definite integral; omit both for an indefinite integral");
+		}
+		string lowerSexpr = hasLower ? Parse(lower).ToSExpr(unitLabels: false) : "@PLACEHOLDER";
+		string upperSexpr = hasUpper ? Parse(upper).ToSExpr(unitLabels: false) : "@PLACEHOLDER";
+		if (!hasLower)
+		{
+			// Prime rejects numeric evaluation of an indefinite integral; it is a symbolic result.
+			return "(@SYM_EVAL (@INTEGRAL " + lowerSexpr + " " + upperSexpr + " " + body + " " + var + "))";
+		}
+		return "(= (@INTEGRAL " + lowerSexpr + " " + upperSexpr + " " + body + " " + var + "))";
+	}
+
+	public static string ToSumEvaluationSExpression(string expression, string variable, string lower, string upper, bool product)
+	{
+		string body = ParseRequired(expression, "expression").ToSExpr(unitLabels: false);
+		string var = RequireIdentifier(variable, "variable");
+		string lowerSexpr = ParseRequired(lower, "lower").ToSExpr(unitLabels: false);
+		string upperSexpr = ParseRequired(upper, "upper").ToSExpr(unitLabels: false);
+		string head = product ? "@PRODUCT" : "@SUM";
+		return "(= (" + head + " (@IS " + var + " " + lowerSexpr + ") " + upperSexpr + " " + body + "))";
+	}
+
+	public static string ToLimitEvaluationSExpression(string expression, string variable, string approach, string side)
+	{
+		string body = ParseRequired(expression, "expression").ToSExpr(unitLabels: false);
+		string var = RequireIdentifier(variable, "variable");
+		string approachSexpr = ParseRequired(approach, "approach").ToSExpr(unitLabels: false);
+		string sideAtom;
+		string normalizedSide = (side ?? "").Trim().ToLowerInvariant();
+		switch (normalizedSide)
+		{
+		case "":
+		case "two":
+		case "twosided":
+		case "two-sided":
+		case "both":
+		case "@two_sided":
+			sideAtom = "@TWO_SIDED";
+			break;
+		case "-":
+		case "left":
+		case "lefthand":
+		case "left-hand":
+		case "fromleft":
+		case "@left_hand":
+			sideAtom = "@LEFT_HAND";
+			break;
+		case "+":
+		case "right":
+		case "righthand":
+		case "right-hand":
+		case "fromright":
+		case "@right_hand":
+			sideAtom = "@RIGHT_HAND";
+			break;
+		default:
+			throw new McpToolException("side must be two, left (-) or right (+)");
+		}
+		// Numeric evaluation of a limit is rejected by Prime ("only evaluated symbolically"),
+		// so the region is a symbolic evaluation of the limit operator.
+		return "(@SYM_EVAL (@LIMIT " + var + " " + approachSexpr + " " + sideAtom + " " + body + "))";
+	}
+
+	public static string ToSymbolicEvaluationSExpression(string expression, IList<string> keywords)
+	{
+		string body = ParseRequired(expression, "expression").ToSExpr(unitLabels: false);
+		if (keywords == null || keywords.Count == 0)
+		{
+			return "(@SYM_EVAL " + body + ")";
+		}
+		StringBuilder stack = new StringBuilder("(@KW_STACK");
+		for (int i = 0; i < keywords.Count; i++)
+		{
+			string keyword = (keywords[i] ?? "").Trim();
+			if (!IsIdentifier(keyword))
+			{
+				throw new McpToolException("invalid symbolic keyword '" + keyword + "'");
+			}
+			// Bare keyword atoms are wrapped with the KEYWORD label by the equation editor;
+			// an explicit (@LABEL KEYWORD ...) node is rejected by the symbolic engine.
+			stack.Append(' ').Append(keyword);
+		}
+		stack.Append(')');
+		return "(@SYM_EVAL " + body + " " + stack + ")";
+	}
+
+	public static string ToConstraintSExpression(string expression)
+	{
+		if (string.IsNullOrWhiteSpace(expression))
+		{
+			throw new McpToolException("constraint expression is required");
+		}
+		ExprNode node = Parse(expression);
+		while (node is GroupNode group)
+		{
+			node = group.Inner;
+		}
+		if (node is not BinaryNode binary)
+		{
+			throw new McpToolException("constraint '" + expression.Trim() + "' must be a relation (=, <, >, <=, >=, !=)");
+		}
+		switch (binary.Op)
+		{
+		case "@EQ":
+		case "@NEQ":
+		case "<":
+		case ">":
+		case "@LEQ":
+		case "@GEQ":
+			return binary.ToSExpr(unitLabels: false);
+		default:
+			throw new McpToolException("constraint '" + expression.Trim() + "' must be a relation (=, <, >, <=, >=, !=)");
+		}
+	}
+
+	public static string ToSolverEvaluationSExpression(string solver, IList<string> variables)
+	{
+		if (variables == null || variables.Count == 0)
+		{
+			throw new McpToolException("find must list at least one variable");
+		}
+		string solverName = string.IsNullOrWhiteSpace(solver) ? "find" : solver.Trim();
+		if (!IsIdentifier(solverName))
+		{
+			throw new McpToolException("invalid solver name '" + solverName + "'");
+		}
+		string sep = null;
+		for (int i = 0; i < variables.Count; i++)
+		{
+			string name = RequireIdentifier(variables[i], "find variable");
+			sep = sep == null ? name : "(@SEP " + sep + " " + name + ")";
+		}
+		return "(= (@APPLY (@LABEL KEYWORD " + solverName + ") (@ARGS " + sep + ")))";
+	}
+
+	public static string ValidateRawSExpression(string sexpr)
+	{
+		if (string.IsNullOrWhiteSpace(sexpr))
+		{
+			throw new McpToolException("sexpr is required");
+		}
+		string trimmed = sexpr.Trim();
+		if (trimmed.Length > 100000)
+		{
+			throw new McpToolException("sexpr is too long (limit 100000 characters)");
+		}
+		int depth = 0;
+		bool inString = false;
+		for (int i = 0; i < trimmed.Length; i++)
+		{
+			char c = trimmed[i];
+			if (inString)
+			{
+				if (c == '\\')
+				{
+					if (i + 1 >= trimmed.Length)
+					{
+						throw new McpToolException("malformed s-expression: trailing backslash in string");
+					}
+					i++;
+				}
+				else if (c == '"')
+				{
+					inString = false;
+				}
+				continue;
+			}
+			switch (c)
+			{
+			case '"':
+				inString = true;
+				break;
+			case '(':
+				depth++;
+				break;
+			case ')':
+				depth--;
+				if (depth < 0)
+				{
+					throw new McpToolException("malformed s-expression: unexpected ')'");
+				}
+				break;
+			}
+		}
+		if (inString)
+		{
+			throw new McpToolException("malformed s-expression: unterminated string");
+		}
+		if (depth != 0)
+		{
+			throw new McpToolException("malformed s-expression: unbalanced parentheses");
+		}
+		return trimmed;
+	}
+
+	public static string ExtractSymbolicResult(string sexpr)
+	{
+		if (string.IsNullOrWhiteSpace(sexpr))
+		{
+			return "";
+		}
+		try
+		{
+			int index = 0;
+			SNode root = ParseSNode(sexpr, ref index);
+			if (root == null || !root.IsList || root.List.Count < 4)
+			{
+				return "";
+			}
+			SNode head = root.List[0];
+			if (head.IsList || head.Atom != "@SYM_EVAL")
+			{
+				return "";
+			}
+			SNode resultNode = root.List[3];
+			if (!resultNode.IsList && (resultNode.Atom == "@RESULT" || resultNode.Atom == "@PLACEHOLDER"))
+			{
+				return "";
+			}
+			if (resultNode.IsList && resultNode.List.Count > 0 && !resultNode.List[0].IsList &&
+				(resultNode.List[0].Atom == "@RESULT" || resultNode.List[0].Atom == "@PLACEHOLDER"))
+			{
+				return "";
+			}
+			return Render(resultNode, 0).Trim();
+		}
+		catch (Exception)
+		{
+			return "";
+		}
+	}
+
+	private static ExprNode ParseRequired(string text, string what)
+	{
+		if (string.IsNullOrWhiteSpace(text))
+		{
+			throw new McpToolException(what + " is required");
+		}
+		return Parse(text);
+	}
+
+	private static string RequireIdentifier(string text, string what)
+	{
+		string trimmed = (text ?? "").Trim();
+		if (!IsIdentifier(trimmed))
+		{
+			throw new McpToolException("invalid " + what + " '" + trimmed + "'");
+		}
+		return trimmed;
+	}
+
+	private static string NumberSExpression(double value)
+	{
+		if (value < 0)
+		{
+			return "(@NEG " + FormatNumber(-value) + ")";
+		}
+		return FormatNumber(value);
+	}
+
 	public static bool IsIdentifier(string text)
 	{
 		if (string.IsNullOrEmpty(text))
@@ -592,6 +941,8 @@ internal static class MathExpr
 
 	private sealed class BinaryNode : ExprNode
 	{
+		public string Op => _op;
+
 		private readonly string _op;
 
 		private readonly ExprNode _left;
@@ -631,6 +982,8 @@ internal static class MathExpr
 
 	private sealed class GroupNode : ExprNode
 	{
+		public ExprNode Inner => _inner;
+
 		private readonly ExprNode _inner;
 
 		public GroupNode(ExprNode inner)
@@ -969,6 +1322,146 @@ internal static class MathExpr
 			return kids.Count > 1 ? Render(kids[1], 0) : "";
 		case "@RSCALE":
 			return kids.Count > 0 ? Render(kids[0], 0) : "";
+		case "@DET":
+			return kids.Count > 0 ? "|" + Render(kids[0], 0) + "|" : "";
+		case "@MATRIX":
+		{
+			if (kids.Count < 2)
+			{
+				return Render(kids, 0, " ");
+			}
+			int.TryParse(Render(kids[0], 0).Trim(), out int matrixRows);
+			int.TryParse(Render(kids[1], 0).Trim(), out int matrixCols);
+			if (matrixRows <= 0 || matrixCols <= 0 || kids.Count < 2 + matrixRows * matrixCols)
+			{
+				return Render(kids, 0, " ");
+			}
+			List<string> rowTexts = new List<string>();
+			for (int r = 0; r < matrixRows; r++)
+			{
+				List<string> cells = new List<string>();
+				for (int c = 0; c < matrixCols; c++)
+				{
+					cells.Add(Render(kids[2 + r * matrixCols + c], 0));
+				}
+				rowTexts.Add(string.Join("  ", cells));
+			}
+			return "[" + string.Join("; ", rowTexts) + "]";
+		}
+		case "@RANGE":
+			return kids.Count >= 2 ? Render(kids[0], 0) + " .. " + Render(kids[1], 0) : "";
+		case "@STEPRANGE":
+			return kids.Count >= 3 ? Render(kids[0], 0) + ", " + Render(kids[1], 0) + " .. " + Render(kids[2], 0) : "";
+		case "@DERIV":
+		case "@PART_DERIV":
+		{
+			if (kids.Count < 3)
+			{
+				return "";
+			}
+			string dvar = Render(kids[0], 0).Trim();
+			string degree = Render(kids[1], 0).Trim();
+			string dbody = Render(kids[2], 0);
+			string mark = op == "@DERIV" ? "d" : "\u2202";
+			string exponent = degree.Length > 0 ? "^" + degree : "";
+			return mark + exponent + "/" + mark + dvar + exponent + " (" + dbody + ")";
+		}
+		case "@INTEGRAL":
+		{
+			if (kids.Count < 4)
+			{
+				return Render(kids, 0, " ");
+			}
+			string lo = Render(kids[0], 0).Trim();
+			string hi = Render(kids[1], 0).Trim();
+			string ibody = Render(kids[2], 0);
+			string ivar = Render(kids[3], 0).Trim();
+			string bounds = (lo.Length == 0 && hi.Length == 0) ? "" : "(" + lo + ".." + hi + ") ";
+			return "\u222B " + bounds + ibody + " d" + ivar;
+		}
+		case "@SUM":
+		case "@PRODUCT":
+		{
+			if (kids.Count < 3)
+			{
+				return Render(kids, 0, " ");
+			}
+			string isText = Render(kids[0], 0).Trim();
+			string upper = Render(kids[1], 0).Trim();
+			string sbody = Render(kids[2], 0);
+			string symbol = op == "@SUM" ? "\u2211" : "\u220F";
+			return symbol + "(" + isText + ".." + upper + ") " + sbody;
+		}
+		case "@IS":
+			return kids.Count >= 2 ? Render(kids[0], 0) + " = " + Render(kids[1], 0) : Render(kids, 0, " ");
+		case "@LIMIT":
+		{
+			if (kids.Count < 4)
+			{
+				return Render(kids, 0, " ");
+			}
+			string lvar = Render(kids[0], 0).Trim();
+			string approach = Render(kids[1], 0).Trim();
+			string side = kids[2].IsList ? "" : (kids[2].Atom ?? "");
+			string marker = side == "@LEFT_HAND" ? "-" : side == "@RIGHT_HAND" ? "+" : "";
+			string lbody = Render(kids[3], 0);
+			return "lim(" + lvar + "->" + approach + marker + ") " + lbody;
+		}
+		case "@SYM_EVAL":
+		{
+			if (kids.Count == 0)
+			{
+				return "";
+			}
+			string symBody = Render(kids[0], 0);
+			string keywords = kids.Count > 1 ? Render(kids[1], 0).Trim() : "";
+			string symResult = "";
+			if (kids.Count > 2)
+			{
+				SNode resultKid = kids[2];
+				bool placeholder = (!resultKid.IsList && (resultKid.Atom == "@RESULT" || resultKid.Atom == "@PLACEHOLDER")) ||
+					(resultKid.IsList && resultKid.List.Count > 0 && !resultKid.List[0].IsList &&
+					 (resultKid.List[0].Atom == "@RESULT" || resultKid.List[0].Atom == "@PLACEHOLDER"));
+				if (!placeholder)
+				{
+					symResult = Render(resultKid, 0);
+				}
+			}
+			string symHead = symBody + (keywords.Length > 0 ? " " + keywords : "");
+			return symResult.Length > 0 ? symHead + " -> " + symResult : symHead + " -> ?";
+		}
+		case "@KW_STACK":
+			return Render(kids, 0, " ").Trim();
+		case "@PROGRAM":
+		case "@BODY":
+			return Render(kids, 0, "; ");
+		case "@FOR":
+			return kids.Count >= 3
+				? "for " + Render(kids[0], 0) + " in " + Render(kids[1], 0) + " " + Render(kids[2], 0)
+				: Render(kids, 0, " ");
+		case "@WHILE":
+			return kids.Count >= 2 ? "while " + Render(kids[0], 0) + " " + Render(kids[1], 0) : Render(kids, 0, " ");
+		case "@IF":
+		{
+			List<string> parts = new List<string>();
+			int i = 0;
+			while (i + 1 < kids.Count)
+			{
+				parts.Add("if " + Render(kids[i], 0) + " then " + Render(kids[i + 1], 0));
+				i += 2;
+			}
+			if (i < kids.Count)
+			{
+				parts.Add("else " + Render(kids[i], 0));
+			}
+			return string.Join(" ", parts);
+		}
+		case "@BREAK":
+			return "break";
+		case "@CONTINUE":
+			return "continue";
+		case "@RETURN":
+			return kids.Count > 0 ? "return " + Render(kids[0], 0) : "return";
 		case "!":
 		case "%":
 			return Render(kids.Count > 0 ? kids[0] : null, 8) + op;

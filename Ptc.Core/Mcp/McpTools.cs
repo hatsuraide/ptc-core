@@ -189,6 +189,36 @@ internal static class McpTools
 		("mathcad_evaluate_expression",
 		 "One-shot scratch worksheet: defines variables, evaluates expression, returns {ok, value, units}; scratch is discarded.",
 		 """{"type":"object","properties":{"expression":{"type":"string"},"variables":{"type":"object","description":"map of variable name to number or expression string"},"units":{"type":"string","description":"optional result units"}},"required":["expression"]}"""),
+		("mathcad_define_matrix",
+		 "Define a live matrix or vector (name := [[...]]); returns {ok, name, region, rows, columns, error?}.",
+		 WsSchema("\"name\":{\"type\":\"string\"},\"values\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}", "name,values")),
+		("mathcad_define_range",
+		 "Define a live range i := start..end or start, start+step..end; returns {ok, name, region, error?}.",
+		 WsSchema("\"name\":{\"type\":\"string\"},\"start\":{},\"end\":{},\"step\":{}", "name,start,end")),
+		("mathcad_insert_derivative",
+		 "Insert an evaluation of the order-th derivative of expression over variable; returns {ok, region, value, units}.",
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"order\":{\"type\":\"integer\"}", "expression,variable")),
+		("mathcad_insert_integral",
+		 "Insert a definite or indefinite integral of expression over variable; returns {ok, region, value, units, error?}.",
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"lower\":{},\"upper\":{}", "expression,variable")),
+		("mathcad_insert_sum",
+		 "Insert a summation of expression over variable from lower to upper; returns {ok, region, value, units, error?}.",
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"lower\":{},\"upper\":{}", "expression,variable,lower,upper")),
+		("mathcad_insert_product",
+		 "Insert a product of expression over variable from lower to upper; returns {ok, region, value, units, error?}.",
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"lower\":{},\"upper\":{}", "expression,variable,lower,upper")),
+		("mathcad_insert_limit",
+		 "Insert limit of expression as variable approaches approach (side two|left|right); returns {ok, region, value, units}.",
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"variable\":{\"type\":\"string\"},\"approach\":{},\"side\":{\"type\":\"string\"}", "expression,variable,approach")),
+		("mathcad_symbolic",
+		 "Insert a symbolic evaluation of expression with optional keywords (expand, factor, simplify...); returns result text.",
+		 WsSchema("\"expression\":{\"type\":\"string\"},\"keywords\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}", "expression")),
+		("mathcad_insert_raw",
+		 "Insert raw equation-editor s-expression as a live region (escape hatch); returns {ok, region, content, value?, error?}.",
+		 WsSchema("\"sexpr\":{\"type\":\"string\"}", "sexpr")),
+		("mathcad_solve_block",
+		 "Create a solve block (guesses, constraints, find) and return {ok, values, resultText, error?}.",
+		 WsSchema("\"guesses\":{\"type\":\"object\",\"additionalProperties\":{}},\"constraints\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"find\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}", "guesses,constraints,find")),
 		("mathcad_quit",
 		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
 		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
@@ -508,6 +538,136 @@ internal static class McpTools
 				variables = varsObject;
 			}
 			return Json(McpLive.EvaluateExpression(App(), expression, variables, units));
+		}
+		case "mathcad_define_matrix":
+		{
+			object ws = WorksheetAt(args);
+			string matrixName = RequiredStr(args, "name");
+			if (!args.TryGetPropertyValue("values", out JsonNode valuesNode) || valuesNode == null)
+			{
+				throw new McpToolException("values is required");
+			}
+			double[,] data = ParseMatrix2D(valuesNode, out int rows, out int cols);
+			if ((long)rows * cols > 10000)
+			{
+				throw new McpToolException("matrix is too large (limit 10000 elements)");
+			}
+			double[][] rowsData = new double[rows][];
+			for (int r = 0; r < rows; r++)
+			{
+				rowsData[r] = new double[cols];
+				for (int c = 0; c < cols; c++)
+				{
+					rowsData[r][c] = data[r, c];
+				}
+			}
+			return Json(McpLive.DefineMatrix(ws, matrixName, rowsData));
+		}
+		case "mathcad_define_range":
+		{
+			object ws = WorksheetAt(args);
+			string rangeName = RequiredStr(args, "name");
+			string start = RequiredStr(args, "start");
+			string end = RequiredStr(args, "end");
+			string step = StrArg(args, "step");
+			return Json(McpLive.DefineRange(ws, rangeName, start, end, step));
+		}
+		case "mathcad_insert_derivative":
+		{
+			object ws = WorksheetAt(args);
+			string expression = RequiredStr(args, "expression");
+			string variable = RequiredStr(args, "variable");
+			int order = 0;
+			if (args.TryGetPropertyValue("order", out JsonNode orderNode) && orderNode != null)
+			{
+				order = ParseIntNode(orderNode, "order");
+			}
+			return Json(McpLive.InsertDerivative(ws, expression, variable, order));
+		}
+		case "mathcad_insert_integral":
+		{
+			object ws = WorksheetAt(args);
+			string expression = RequiredStr(args, "expression");
+			string variable = RequiredStr(args, "variable");
+			string lower = StrArg(args, "lower");
+			string upper = StrArg(args, "upper");
+			return Json(McpLive.InsertIntegral(ws, expression, variable, lower, upper));
+		}
+		case "mathcad_insert_sum":
+		{
+			object ws = WorksheetAt(args);
+			string expression = RequiredStr(args, "expression");
+			string variable = RequiredStr(args, "variable");
+			string lower = RequiredStr(args, "lower");
+			string upper = RequiredStr(args, "upper");
+			return Json(McpLive.InsertSum(ws, expression, variable, lower, upper, product: false));
+		}
+		case "mathcad_insert_product":
+		{
+			object ws = WorksheetAt(args);
+			string expression = RequiredStr(args, "expression");
+			string variable = RequiredStr(args, "variable");
+			string lower = RequiredStr(args, "lower");
+			string upper = RequiredStr(args, "upper");
+			return Json(McpLive.InsertSum(ws, expression, variable, lower, upper, product: true));
+		}
+		case "mathcad_insert_limit":
+		{
+			object ws = WorksheetAt(args);
+			string expression = RequiredStr(args, "expression");
+			string variable = RequiredStr(args, "variable");
+			string approach = RequiredStr(args, "approach");
+			string side = StrArg(args, "side");
+			return Json(McpLive.InsertLimit(ws, expression, variable, approach, side));
+		}
+		case "mathcad_symbolic":
+		{
+			object ws = WorksheetAt(args);
+			string expression = RequiredStr(args, "expression");
+			List<string> keywords = null;
+			if (args.TryGetPropertyValue("keywords", out JsonNode keywordsNode) && keywordsNode != null)
+			{
+				if (keywordsNode is not JsonArray keywordArray)
+				{
+					throw new McpToolException("keywords must be an array of strings");
+				}
+				keywords = new List<string>();
+				foreach (JsonNode keywordNode in keywordArray)
+				{
+					if (keywordNode is JsonValue keywordValue && keywordValue.TryGetValue<string>(out string keyword))
+					{
+						keywords.Add(keyword);
+					}
+					else
+					{
+						throw new McpToolException("keywords must be an array of strings");
+					}
+				}
+			}
+			return Json(McpLive.Symbolic(ws, expression, keywords));
+		}
+		case "mathcad_insert_raw":
+		{
+			object ws = WorksheetAt(args);
+			string sexpr = RequiredStr(args, "sexpr");
+			return Json(McpLive.InsertRaw(ws, sexpr));
+		}
+		case "mathcad_solve_block":
+		{
+			object ws = WorksheetAt(args);
+			if (!args.TryGetPropertyValue("guesses", out JsonNode guessesNode) || guessesNode is not JsonObject guessesObj)
+			{
+				throw new McpToolException("guesses must be an object mapping variable name to value");
+			}
+			if (!args.TryGetPropertyValue("constraints", out JsonNode constraintsNode) || constraintsNode is not JsonArray constraintsArr)
+			{
+				throw new McpToolException("constraints must be an array of relation strings");
+			}
+			if (!args.TryGetPropertyValue("find", out JsonNode findNode) || findNode is not JsonArray findArr)
+			{
+				throw new McpToolException("find must be an array of variable names");
+			}
+			return Json(McpLive.SolveBlock(ws, guessesObj, constraintsArr, findArr));
 		}
 		case "mathcad_quit":
 			return Json(Quit(args));
@@ -1453,6 +1613,13 @@ internal static class McpTools
 		"reads: mathcad_get_value, mathcad_get_value_as, mathcad_get_string, mathcad_get_sexpr, mathcad_get_matrix.\n" +
 		"alias-based value tools need Input Control / Output Control regions in the worksheet; discover aliases with mathcad_inputs / mathcad_outputs.\n" +
 		"Linux paths like /tmp/x.mcdx map to Z:\\tmp\\x.mcdx automatically.\n" +
+		"constructs: mathcad_define_matrix {name, values} defines a matrix/vector; mathcad_define_range {name, start, end, step?} defines a range.\n" +
+		"mathcad_insert_derivative {expression, variable, order?}, mathcad_insert_integral {expression, variable, lower?, upper?} (omit bounds for indefinite),\n" +
+		"mathcad_insert_sum / mathcad_insert_product {expression, variable, lower, upper}, mathcad_insert_limit {expression, variable, approach, side?} insert evaluations.\n" +
+		"mathcad_symbolic {expression, keywords?} inserts a symbolic evaluation (keywords e.g. expand, factor, simplify, solve); returns value/resultText.\n" +
+		"mathcad_solve_block {guesses, constraints, find} creates a solve block: guesses {x:1,y:1}, constraints ['x + y = 10','x - y = 2'], find ['x','y']; returns {values}.\n" +
+		"mathcad_insert_raw {sexpr} inserts any raw equation-editor s-expression (escape hatch for constructs without a named tool); read-back guarded like all insert tools.\n" +
+		"Malformed input fails with isError=true and leaves no placeholder region; the worksheet stays usable.\n" +
 		"Typical flow: workspace_create -> mathcad_define (variables) -> mathcad_evaluate -> mathcad_list_regions -> save -> close.\n" +
 		"Reading .mcdx packages on disk is not part of this server; mathcad_list_regions reads the live open sheet.\n" +
 		"Errors come back with isError=true and a JSON payload with ok:false or error.";

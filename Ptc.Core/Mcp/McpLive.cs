@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Windows;
@@ -33,6 +34,13 @@ internal static class McpLive
 
 	// ------------------------------------------------------------------ dispatcher
 
+	private sealed class UiResult<T>
+	{
+		public T Value;
+
+		public Exception Error;
+	}
+
 	public static T OnUi<T>(Func<T> action)
 	{
 		Dispatcher dispatcher = GetDispatcher();
@@ -40,14 +48,42 @@ internal static class McpLive
 		{
 			return action();
 		}
+		// Never let an exception escape the dispatcher callback: Mathcad treats an
+		// exception thrown on its dispatcher thread as fatal and shows a blocking
+		// crash dialog.  Capture it inside the callback and rethrow on the tool worker.
+		Func<UiResult<T>> wrapped = () =>
+		{
+			UiResult<T> outcome = new UiResult<T>();
+			try
+			{
+				outcome.Value = action();
+			}
+			catch (Exception ex)
+			{
+				outcome.Error = ex;
+			}
+			return outcome;
+		};
+		UiResult<T> result;
 		try
 		{
-			return (T)dispatcher.Invoke(DispatcherPriority.Normal, new Func<T>(action));
+			result = (UiResult<T>)dispatcher.Invoke(DispatcherPriority.Normal, wrapped);
 		}
 		catch (TargetInvocationException ex) when (ex.InnerException != null)
 		{
-			throw ex.InnerException;
+			ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+			throw;
 		}
+		if (result == null)
+		{
+			throw new McpToolException("Mathcad dispatcher returned no result");
+		}
+		if (result.Error != null)
+		{
+			ExceptionDispatchInfo.Capture(result.Error).Throw();
+			throw result.Error;
+		}
+		return result.Value;
 	}
 
 	private static Dispatcher GetDispatcher()
@@ -251,6 +287,71 @@ internal static class McpLive
 		return new Point(left, top);
 	}
 
+	private static double GetGridStep(object viewModel)
+	{
+		double gridStep = 19.2;
+		if (SafeGet(viewModel, "PageLayout", out object layout) && SafeGet(layout, "GridCellSize", out object gridObj) && gridObj is Size grid && grid.Height > 0)
+		{
+			gridStep = grid.Height;
+		}
+		return gridStep;
+	}
+
+	private static Point NextContainerPoint(object container, double gridStep)
+	{
+		bool any = false;
+		double maxBottom = double.NegativeInfinity;
+		double minLeft = double.PositiveInfinity;
+		if (SafeGet(container, "WhiteboardItems", out object itemsObj) && itemsObj is IEnumerable items)
+		{
+			foreach (object item in items)
+			{
+				if (item == null)
+				{
+					continue;
+				}
+				Point location;
+				try
+				{
+					object raw = McpReflect.Invoke(container, "GetItemLocation", item);
+					if (raw is not Point p)
+					{
+						continue;
+					}
+					location = p;
+				}
+				catch (Exception)
+				{
+					continue;
+				}
+				any = true;
+				double height = GetItemHeight(item);
+				maxBottom = Math.Max(maxBottom, location.Y + height);
+				minLeft = Math.Min(minLeft, location.X);
+			}
+		}
+		if (!any)
+		{
+			Point current = new Point(19.2, 19.2);
+			try
+			{
+				if (SafeGet(container, "InsertionPoint", out object curObj) && curObj is Point p && double.IsFinite(p.X) && double.IsFinite(p.Y))
+				{
+					current = p;
+				}
+			}
+			catch (Exception)
+			{
+			}
+			double x = current.X >= 0 ? current.X : 19.2;
+			double y = current.Y >= 0 ? current.Y : 19.2;
+			return new Point(x, y);
+		}
+		double left = double.IsFinite(minLeft) ? minLeft : 19.2;
+		double top = (double.IsFinite(maxBottom) ? maxBottom : 0.0) + Math.Max(gridStep, 12.0);
+		return new Point(left, top);
+	}
+
 	private static double GetItemHeight(object item)
 	{
 		if (item is FrameworkElement element)
@@ -289,7 +390,7 @@ internal static class McpLive
 		catch (Exception)
 		{
 		}
-		if (readBack.Length == 0 || readBack == "@PLACEHOLDER")
+		if (IsEmptyReadBack(readBack))
 		{
 			RemoveItem(ctx, item);
 			throw new McpToolException("Mathcad rejected the generated expression");
@@ -481,6 +582,18 @@ internal static class McpLive
 							region["kind"] = "evaluation";
 						}
 						AddEquationResult(region, item, requireValue: false);
+						if (head == "@SYM_EVAL")
+						{
+							string symText = MathExpr.ExtractSymbolicResult(sexpr);
+							if (symText.Length > 0)
+							{
+								region["resultText"] = symText;
+								if (!region.ContainsKey("value"))
+								{
+									region["value"] = symText;
+								}
+							}
+						}
 					}
 					else if (McpReflect.TryGetProperty(item, "Document", out object docObj) || McpReflect.TryGetProperty(item, "TextRange", out _))
 					{
@@ -638,6 +751,461 @@ internal static class McpLive
 		throw new McpToolException("variable '" + name + "' must be a number or expression string");
 	}
 
+	// ------------------------------------------------------------------ mathcad_define_matrix / mathcad_define_range
+
+	public static JsonObject DefineMatrix(object realWs, string name, double[][] values)
+	{
+		string sexpr = MathExpr.ToMatrixDefinitionSExpression(name, values);
+		int rows = values.Length;
+		int cols = values.Length > 0 ? values[0].Length : 0;
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			object item = InsertMathRegion(ctx, sexpr, null);
+			RecalculateAndWait(ctx);
+			int index = IndexOfItem(ctx.ViewModel, item);
+			JsonObject result = new JsonObject
+			{
+				["ok"] = true,
+				["name"] = name,
+				["region"] = index,
+				["rows"] = rows,
+				["columns"] = cols
+			};
+			string error = ReadError(item);
+			if (error.Length > 0)
+			{
+				result["error"] = error;
+				result["ok"] = false;
+			}
+			return result;
+		});
+	}
+
+	public static JsonObject DefineRange(object realWs, string name, string start, string end, string step)
+	{
+		string sexpr = MathExpr.ToRangeDefinitionSExpression(name, start, end, step);
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			object item = InsertMathRegion(ctx, sexpr, null);
+			RecalculateAndWait(ctx);
+			int index = IndexOfItem(ctx.ViewModel, item);
+			JsonObject result = new JsonObject
+			{
+				["ok"] = true,
+				["name"] = name,
+				["region"] = index
+			};
+			string error = ReadError(item);
+			if (error.Length > 0)
+			{
+				result["error"] = error;
+				result["ok"] = false;
+			}
+			return result;
+		});
+	}
+
+	// ------------------------------------------------------------------ calculus / summation / limit / symbolic
+
+	private static JsonObject InsertEvaluationRegion(LiveContext ctx, string sexpr, bool includeContent = false)
+	{
+		object item = InsertMathRegion(ctx, sexpr, null);
+		RecalculateAndWait(ctx);
+		int index = IndexOfItem(ctx.ViewModel, item);
+		JsonObject result = new JsonObject
+		{
+			["region"] = index
+		};
+		AddEquationResult(result, item, requireValue: true, includeUnitsAlways: true);
+		if (includeContent)
+		{
+			result["content"] = MathExpr.RenderSExpr(ReadBack(item));
+		}
+		bool hasError = result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null && !string.IsNullOrEmpty(errNode.ToString());
+		result["ok"] = !hasError;
+		return result;
+	}
+
+	public static JsonObject InsertDerivative(object realWs, string expression, string variable, int order)
+	{
+		string sexpr = MathExpr.ToDerivativeEvaluationSExpression(expression, variable, order);
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			return InsertEvaluationRegion(ctx, sexpr);
+		});
+	}
+
+	public static JsonObject InsertIntegral(object realWs, string expression, string variable, string lower, string upper)
+	{
+		string sexpr = MathExpr.ToIntegralEvaluationSExpression(expression, variable, lower, upper);
+		bool indefinite = string.IsNullOrWhiteSpace(lower) && string.IsNullOrWhiteSpace(upper);
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			return indefinite ? InsertSymbolicRegion(ctx, sexpr) : InsertEvaluationRegion(ctx, sexpr);
+		});
+	}
+
+	public static JsonObject InsertSum(object realWs, string expression, string variable, string lower, string upper, bool product)
+	{
+		string sexpr = MathExpr.ToSumEvaluationSExpression(expression, variable, lower, upper, product);
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			return InsertEvaluationRegion(ctx, sexpr);
+		});
+	}
+
+	private static JsonObject InsertSymbolicRegion(LiveContext ctx, string sexpr)
+	{
+		object item = InsertMathRegion(ctx, sexpr, null);
+		RecalculateAndWait(ctx);
+		int index = IndexOfItem(ctx.ViewModel, item);
+		JsonObject result = new JsonObject
+		{
+			["region"] = index
+		};
+		string error = ReadError(item);
+		string readBack = ReadBack(item);
+		string content = MathExpr.RenderSExpr(readBack);
+		if (content.Length > 0)
+		{
+			result["content"] = content;
+		}
+		FillSymbolicResult(result, readBack, error);
+		return result;
+	}
+
+	private static void FillSymbolicResult(JsonObject result, string readBack, string error)
+	{
+		string resultText = MathExpr.ExtractSymbolicResult(readBack);
+		if (error.Length > 0)
+		{
+			result["error"] = error;
+			result["ok"] = false;
+			result["value"] = null;
+			result["units"] = "";
+			return;
+		}
+		if (resultText.Length == 0)
+		{
+			result["error"] = "symbolic evaluation produced no result";
+			result["ok"] = false;
+			result["value"] = null;
+			result["units"] = "";
+			return;
+		}
+		result["resultText"] = resultText;
+		string trimmedResult = resultText.Trim();
+		if (trimmedResult.Length >= 2 && trimmedResult[0] == '(' && trimmedResult[trimmedResult.Length - 1] == ')')
+		{
+			trimmedResult = trimmedResult.Substring(1, trimmedResult.Length - 2).Trim();
+		}
+		if (double.TryParse(trimmedResult, NumberStyles.Float, CultureInfo.InvariantCulture, out double numeric) && double.IsFinite(numeric))
+		{
+			result["value"] = numeric;
+		}
+		else
+		{
+			result["value"] = resultText;
+		}
+		result["units"] = "";
+		result["ok"] = true;
+	}
+
+	public static JsonObject InsertLimit(object realWs, string expression, string variable, string approach, string side)
+	{
+		string sexpr = MathExpr.ToLimitEvaluationSExpression(expression, variable, approach, side);
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			return InsertSymbolicRegion(ctx, sexpr);
+		});
+	}
+
+	public static JsonObject Symbolic(object realWs, string expression, IList<string> keywords)
+	{
+		string sexpr = MathExpr.ToSymbolicEvaluationSExpression(expression, keywords);
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			return InsertSymbolicRegion(ctx, sexpr);
+		});
+	}
+
+	// ------------------------------------------------------------------ mathcad_insert_raw
+
+	public static JsonObject InsertRaw(object realWs, string sexpr)
+	{
+		string trimmed = MathExpr.ValidateRawSExpression(sexpr);
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			object item = InsertMathRegion(ctx, trimmed, null);
+			RecalculateAndWait(ctx);
+			string readBack = ReadBack(item);
+			string rawError = ReadError(item);
+			bool introducedPlaceholder = !trimmed.Contains("@PLACEHOLDER", StringComparison.Ordinal) &&
+				readBack.Contains("@PLACEHOLDER", StringComparison.Ordinal) &&
+				!readBack.StartsWith("(@SYM_EVAL", StringComparison.Ordinal);
+			if (rawError.Length > 0 || introducedPlaceholder)
+			{
+				RemoveItem(ctx, item);
+				string reason = rawError.Length > 0 ? rawError : "incomplete or malformed s-expression";
+				throw new McpToolException("Mathcad rejected the raw s-expression: " + reason);
+			}
+			int index = IndexOfItem(ctx.ViewModel, item);
+			string head = SExprHead(readBack);
+			bool isEvaluation = head == "=";
+			JsonObject result = new JsonObject
+			{
+				["region"] = index,
+				["sexpr"] = readBack,
+				["content"] = MathExpr.RenderSExpr(readBack)
+			};
+			if (head == "@SYM_EVAL")
+			{
+				FillSymbolicResult(result, readBack, rawError);
+				return result;
+			}
+			AddEquationResult(result, item, requireValue: isEvaluation, includeUnitsAlways: isEvaluation);
+			bool hasError = result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null && !string.IsNullOrEmpty(errNode.ToString());
+			result["ok"] = !hasError;
+			return result;
+		});
+	}
+
+	// ------------------------------------------------------------------ mathcad_solve_block
+
+	public static JsonObject SolveBlock(object realWs, JsonObject guesses, JsonArray constraints, JsonArray find)
+	{
+		List<string> guessSexprs = new List<string>();
+		if (guesses == null || guesses.Count == 0)
+		{
+			throw new McpToolException("guesses must be a non-empty object of variable to value");
+		}
+		foreach (KeyValuePair<string, JsonNode> kv in guesses)
+		{
+			string name = kv.Key?.Trim() ?? "";
+			if (!MathExpr.IsIdentifier(name))
+			{
+				throw new McpToolException("invalid guess variable name '" + name + "'");
+			}
+			string valueExpression = VariableExpression(kv.Value, name);
+			guessSexprs.Add(MathExpr.ToDefinitionSExpression(name, valueExpression, null));
+		}
+		if (constraints == null || constraints.Count == 0)
+		{
+			throw new McpToolException("constraints must be a non-empty array of relation strings");
+		}
+		List<string> constraintSexprs = new List<string>();
+		for (int i = 0; i < constraints.Count; i++)
+		{
+			string text = constraints[i] is JsonValue cv && cv.TryGetValue<string>(out string cs) ? cs : null;
+			if (string.IsNullOrWhiteSpace(text))
+			{
+				throw new McpToolException($"constraints[{i}] must be a non-empty relation string");
+			}
+			constraintSexprs.Add(MathExpr.ToConstraintSExpression(text));
+		}
+		if (find == null || find.Count == 0)
+		{
+			throw new McpToolException("find must be a non-empty array of variable names");
+		}
+		List<string> findVars = new List<string>();
+		for (int i = 0; i < find.Count; i++)
+		{
+			string name = find[i] is JsonValue fv && fv.TryGetValue<string>(out string fs) ? fs.Trim() : null;
+			if (!MathExpr.IsIdentifier(name ?? ""))
+			{
+				throw new McpToolException($"find[{i}] must be a variable name");
+			}
+			findVars.Add(name);
+		}
+		string solverSexpr = MathExpr.ToSolverEvaluationSExpression("find", findVars);
+
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			EnsureContentActive(ctx.ViewModel);
+			Point point = NextInsertionPoint(ctx.ViewModel);
+			McpReflect.SetProperty(ctx.ViewModel, "InsertionPoint", point);
+			object sb = McpReflect.Invoke(ctx.ViewModel, "CreateSolveBlockControl");
+			if (sb == null)
+			{
+				throw new McpToolException("Mathcad did not create a solve block");
+			}
+			List<object> created = new List<object>();
+			double gridStep = GetGridStep(ctx.ViewModel);
+			try
+			{
+				foreach (string guessSexpr in guessSexprs)
+				{
+					McpReflect.SetProperty(sb, "InsertionPoint", NextContainerPoint(sb, gridStep));
+					created.Add(CreateChildEquation(ctx, sb, guessSexpr));
+				}
+				foreach (string constraintSexpr in constraintSexprs)
+				{
+					McpReflect.SetProperty(sb, "InsertionPoint", NextContainerPoint(sb, gridStep));
+					created.Add(CreateChildEquation(ctx, sb, constraintSexpr));
+				}
+				McpReflect.SetProperty(sb, "InsertionPoint", NextContainerPoint(sb, gridStep));
+				object solverItem = CreateChildEquation(ctx, sb, solverSexpr);
+				created.Add(solverItem);
+				McpReflect.Invoke(sb, "Commit");
+				RecalculateAndWait(ctx);
+				try
+				{
+					McpReflect.Invoke(sb, "UpdateLayout");
+				}
+				catch (Exception)
+				{
+				}
+				JsonObject result = new JsonObject();
+				AddEquationResult(result, solverItem, requireValue: true, includeUnitsAlways: false);
+				string error = "";
+				if (result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null)
+				{
+					error = errNode.ToString();
+				}
+				if (error.Length > 0)
+				{
+					throw new McpToolException("solve block failed: " + error);
+				}
+				JsonObject values = new JsonObject();
+				List<double> flat = new List<double>();
+				if (result.TryGetPropertyValue("value", out JsonNode valueNode) && valueNode != null)
+				{
+					FlattenNumbers(valueNode, flat);
+					result["resultText"] = string.Join(", ", flat.Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
+				}
+				if (flat.Count >= findVars.Count)
+				{
+					for (int i = 0; i < findVars.Count; i++)
+					{
+						values[findVars[i]] = JsonValue.Create(flat[i]);
+					}
+					result["values"] = values;
+				}
+				else if (findVars.Count == 1 && flat.Count == 1)
+				{
+					values[findVars[0]] = JsonValue.Create(flat[0]);
+					result["values"] = values;
+				}
+				else
+				{
+					throw new McpToolException("solve block returned " + flat.Count + " values for " + findVars.Count + " unknowns");
+				}
+				result["ok"] = true;
+				ClearActiveItem(ctx);
+				return result;
+			}
+			catch
+			{
+				RemoveChildItems(sb, created);
+				DeleteTopLevelItem(ctx, sb);
+				throw;
+			}
+		});
+	}
+
+	private static object CreateChildEquation(LiveContext ctx, object sb, string sexpr)
+	{
+		// ActiveItem is the solve block, so WorksheetViewModel.CreateNewEquation routes here.
+		object item = McpReflect.Invoke(ctx.ViewModel, "CreateNewEquation", sexpr);
+		if (item == null)
+		{
+			throw new McpToolException("Mathcad did not create a solve block equation");
+		}
+		string readBack = ReadBack(item);
+		if (IsEmptyReadBack(readBack))
+		{
+			try
+			{
+				McpReflect.Invoke(sb, "RemoveItem", item);
+			}
+			catch (Exception)
+			{
+			}
+			throw new McpToolException("Mathcad rejected a solve block expression");
+		}
+		try
+		{
+			McpReflect.Invoke(item, "Commit");
+		}
+		catch (Exception)
+		{
+		}
+		return item;
+	}
+
+	private static void RemoveChildItems(object sb, List<object> children)
+	{
+		foreach (object child in children)
+		{
+			try
+			{
+				McpReflect.Invoke(sb, "RemoveItem", child);
+			}
+			catch (Exception)
+			{
+			}
+		}
+	}
+
+	private static void DeleteTopLevelItem(LiveContext ctx, object item)
+	{
+		try
+		{
+			if (SafeGet(ctx.ViewModel, "ActiveItem", out object active) && ReferenceEquals(active, item))
+			{
+				McpReflect.Invoke(ctx.ViewModel, "DeleteActiveItem");
+			}
+			else if (SafeGet(ctx.ViewModel, "ActiveSection", out object section) && section != null)
+			{
+				McpReflect.SetProperty(section, "ActiveItem", item);
+				McpReflect.Invoke(ctx.ViewModel, "DeleteActiveItem");
+			}
+		}
+		catch (Exception)
+		{
+		}
+		ClearActiveItem(ctx);
+	}
+
+	private static void ClearActiveItem(LiveContext ctx)
+	{
+		try
+		{
+			if (SafeGet(ctx.ViewModel, "ActiveSection", out object section) && section != null)
+			{
+				McpReflect.SetProperty(section, "ActiveItem", null);
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private static void FlattenNumbers(JsonNode node, List<double> flat)
+	{
+		if (node is JsonArray array)
+		{
+			foreach (JsonNode child in array)
+			{
+				FlattenNumbers(child, flat);
+			}
+			return;
+		}
+		if (node is JsonValue value && value.TryGetValue<double>(out double d))
+		{
+			flat.Add(d);
+		}
+	}
+
 	// ------------------------------------------------------------------ result reading
 
 	private static void AddEquationResult(JsonObject target, object item, bool requireValue, bool includeUnitsAlways = false)
@@ -774,7 +1342,7 @@ internal static class McpLive
 				{
 					return;
 				}
-				if (!TryReadScalar(inner, out valueNode))
+				if (!TryReadResultValue(inner, out valueNode))
 				{
 					return;
 				}
@@ -782,7 +1350,7 @@ internal static class McpLive
 				units = ReadUnits(value);
 				return;
 			}
-			if (TryReadScalar(value, out valueNode))
+			if (TryReadResultValue(value, out valueNode))
 			{
 				hasValue = true;
 			}
@@ -791,6 +1359,89 @@ internal static class McpLive
 		{
 		}
 	}
+
+	private static bool TryReadResultValue(XElement element, out JsonNode value)
+	{
+		value = null;
+		if (element == null)
+		{
+			return false;
+		}
+		string name = element.Name.LocalName;
+		if (name == "symResult" || name == "result")
+		{
+			XElement inner = element.Elements().FirstOrDefault();
+			return inner != null && TryReadResultValue(inner, out value);
+		}
+		if (name == "matrix" || name == "vector")
+		{
+			return TryReadMatrix(element, out value);
+		}
+		return TryReadScalar(element, out value);
+	}
+
+	private static bool TryReadMatrix(XElement element, out JsonNode value)
+	{
+		value = null;
+		List<XElement> cells = element.Elements().Where(e => e.Name.LocalName != "display" && e.Name.LocalName != "unitMonomial").ToList();
+		string name = element.Name.LocalName;
+		int rows = ReadIntAttribute(element, "rows", 0);
+		int cols = ReadIntAttribute(element, "cols", 0);
+		if (name == "vector")
+		{
+			rows = 1;
+			cols = ReadIntAttribute(element, "size", cells.Count);
+		}
+		if (rows <= 0)
+		{
+			rows = 1;
+		}
+		if (cols <= 0)
+		{
+			cols = cells.Count;
+		}
+		if (rows <= 0 || cols <= 0 || (long)rows * cols > MaxResultMatrixElements || cells.Count < rows * cols)
+		{
+			return false;
+		}
+		XElement[,] grid = new XElement[rows, cols];
+		// worksheet math XML stores matrix elements column-major; the node reader swaps them back.
+		for (int r = 0; r < rows; r++)
+		{
+			for (int c = 0; c < cols; c++)
+			{
+				grid[r, c] = cells[c * rows + r];
+			}
+		}
+		JsonArray result = new JsonArray();
+		for (int r = 0; r < rows; r++)
+		{
+			JsonArray row = new JsonArray();
+			for (int c = 0; c < cols; c++)
+			{
+				if (!TryReadResultValue(grid[r, c], out JsonNode cell))
+				{
+					cell = null;
+				}
+				row.Add(cell);
+			}
+			result.Add(row);
+		}
+		value = result;
+		return true;
+	}
+
+	private static int ReadIntAttribute(XElement element, string name, int fallback)
+	{
+		string raw = (string)element.Attribute(name);
+		if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+		{
+			return parsed;
+		}
+		return fallback;
+	}
+
+	private const int MaxResultMatrixElements = 100000;
 
 	private static bool TryReadScalar(XElement element, out JsonNode value)
 	{
@@ -884,6 +1535,24 @@ internal static class McpLive
 	}
 
 	// ------------------------------------------------------------------ helpers
+
+	private static string ReadBack(object item)
+	{
+		try
+		{
+			return Convert.ToString(McpReflect.GetProperty(item, "EquationSExpression")) ?? "";
+		}
+		catch (Exception)
+		{
+			return "";
+		}
+	}
+
+	private static bool IsEmptyReadBack(string readBack)
+	{
+		string trimmed = (readBack ?? "").Trim();
+		return trimmed.Length == 0 || trimmed == "@PLACEHOLDER" || trimmed == "(@PLACEHOLDER)";
+	}
 
 	private static bool SafeGet(object target, string name, out object value)
 	{

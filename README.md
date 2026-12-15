@@ -290,7 +290,7 @@ response. `initialize` reports `serverInfo.name = "mathcad-mcp-embedded"`,
 and bad `tools/call` params (unknown tool, non-object `arguments`, bad types)
 `-32602`.
 
-**39 tools**, all flat JSON results, matching the standalone server's shapes:
+**49 tools**, all flat JSON results, matching the standalone server's shapes (plus the live construct / solve-block tools below):
 
 | group | tools |
 | --- | --- |
@@ -298,6 +298,7 @@ and bad `tools/call` params (unknown tool, non-object `arguments`, bad types)
 | open / close | `mathcad_open`, `mathcad_open_ex`, `mathcad_workspace_create`, `mathcad_list_worksheets`, `mathcad_activate`, `mathcad_close`, `mathcad_close_all`, `mathcad_save`, `mathcad_save_as` |
 | calculation | `mathcad_recalculate`, `mathcad_pause`, `mathcad_resume`, `mathcad_set_title`, `mathcad_set_calculation_timeout` |
 | authoring | `mathcad_define`, `mathcad_evaluate`, `mathcad_insert_text`, `mathcad_list_regions`, `mathcad_evaluate_expression` |
+| constructs | `mathcad_define_matrix`, `mathcad_define_range`, `mathcad_insert_derivative`, `mathcad_insert_integral`, `mathcad_insert_sum`, `mathcad_insert_product`, `mathcad_insert_limit`, `mathcad_symbolic`, `mathcad_insert_raw`, `mathcad_solve_block` |
 | aliases | `mathcad_inputs`, `mathcad_outputs` |
 | values | `mathcad_set_value`, `mathcad_get_value`, `mathcad_get_value_as`, `mathcad_get_input_value`, `mathcad_set_string`, `mathcad_get_string`, `mathcad_set_sexpr`, `mathcad_get_sexpr`, `mathcad_set_matrix`, `mathcad_get_matrix`, `mathcad_get_input_matrix`, `mathcad_get_matrix_as`, `mathcad_set_values` |
 | help | `mathcad_help` (one-call cheat sheet) |
@@ -347,6 +348,70 @@ unit expression (e.g. `m/s`, `mol/L`); `units` on `mathcad_evaluate` /
 `km/hr`). Note Mathcad's `log(x)` is base-10; use `ln(x)` for natural logarithm.
 `mathcad_get_sexpr` reads `OutputGetValue(alias).StringResult`; missing aliases
 return an error in both `mathcad_get_string` and `mathcad_get_sexpr`.
+
+### Construct authoring — new tools
+
+All construct tools insert live math regions through the same
+`CreateNewEquation` / `RecalculateAndWait` path and return the same flat shape
+as `mathcad_evaluate` (`{ok, region, value?, units, error?}`), adding tool
+specific fields where useful.
+
+| tool | arguments | s-expression inserted / semantics |
+| --- | --- | --- |
+| `mathcad_define_matrix` | `name`, `values` (2D number array) | `(:= name (@MATRIX rows cols cells...))`, row-major cells; returns `{ok, name, region, rows, columns}`. Evaluate the name for the matrix result (`value` is a nested array), or call `det(M)` etc. |
+| `mathcad_define_range` | `name`, `start`, `end`, `step?` | `(:= name (@RANGE start end))` or `(:= name (@STEPRANGE start (+ start step) end))`. `@STEPRANGE` stores the first value, second value (`start+step`) and upper bound, matching Mathcad's `1, 3 .. 7` syntax. |
+| `mathcad_insert_derivative` | `expression`, `variable`, `order?` | `(= (@DERIV var order body))`; `order` omitted emits `@PLACEHOLDER` (first derivative). Numeric evaluation needs the variable defined in the sheet (e.g. `x := 2`). |
+| `mathcad_insert_integral` | `expression`, `variable`, `lower?`, `upper?` | Definite: `(= (@INTEGRAL lower upper body var))`. Indefinite (both bounds omitted): `(@SYM_EVAL (@INTEGRAL @PLACEHOLDER @PLACEHOLDER body var))` because Prime rejects numeric evaluation of an indefinite integral; result is symbolic text. One bound without the other is a clear error. |
+| `mathcad_insert_sum` / `mathcad_insert_product` | `expression`, `variable`, `lower`, `upper` | `(= (@SUM (@IS var lower) upper body))` / `(= (@PRODUCT (@IS var lower) upper body))`. |
+| `mathcad_insert_limit` | `expression`, `variable`, `approach`, `side?` | `(@SYM_EVAL (@LIMIT var approach side body))`; `side` is `two` (default, `@TWO_SIDED`), `left`/`-` (`@LEFT_HAND`) or `right`/`+` (`@RIGHT_HAND`). Prime only evaluates limits symbolically, so this is a symbolic region and returns `value` (numeric when the rendered result parses as a number) plus `resultText`. |
+| `mathcad_symbolic` | `expression`, `keywords?` | `(@SYM_EVAL body (@KW_STACK kw1 kw2 ...))`; keywords are bare identifier atoms (`expand`, `factor`, `simplify`, `solve`, ...) — the equation editor labels them `KEYWORD`; an explicit `(@LABEL KEYWORD ...)` node is rejected by the symbolic engine. Returns `{ok, region, value, resultText, units, content}` where `resultText` is the rendered third child of the read-back `@SYM_EVAL` s-expression (Prime's `EngineResult.ResultXml` is a placeholder for symbolic regions). `value` is numeric when the text parses as a number, otherwise the symbolic text. |
+| `mathcad_insert_raw` | `sexpr` | Inserts any balanced equation-editor s-expression (the escape hatch for programs, control flow, plots, indexed access, `@DET`, `@ASSIGN`, `@FOR`, `@WHILE`, `@IF`, `@BODY`, `@BREAK`, `@CONTINUE`, `@RETURN`, `@TRY`, etc.). Returns `{ok, region, sexpr, content, value?, units?, error?}`. |
+| `mathcad_solve_block` | `guesses` (object), `constraints` (array of relation strings), `find` (array of variable names) | Creates a solve block and returns `{ok, values: {x: 6, y: 4}, value: [[6],[4]], resultText: "6, 4"}`. Constraints are infix relations parsed by the same expression grammar (`x + y = 10` -> `(@EQ (+ x y) 10)`; also `!=`, `<`, `>`, `<=`, `>=`). |
+
+Solve block sequence used inside `McpLive.SolveBlock`: create the block with
+`WorksheetViewModel.CreateSolveBlockControl()` (it becomes the active item),
+then for each guess `vm.CreateNewEquation("(:= x 1)")`, each constraint
+`vm.CreateNewEquation("(@EQ (+ x y) 10)")` and finally the solver
+`vm.CreateNewEquation("(= (@APPLY (@LABEL KEYWORD find) (@ARGS (@SEP x y))))")`.
+Every inner region is validated by its read-back s-expression and `Commit()`-ed
+explicitly; each next region's insertion point is advanced inside the block so
+the Guess Values / Constraints / Solver sections stack cleanly; then
+`sb.Commit()`, `RecalculateAndWait()`, and the solution matrix is read from the
+solver region's `EngineResult` and mapped to the `find` variable names. On a
+failed/unsatisfiable solve the block is deleted (`DeleteActiveItem` /
+`RemoveItem`), and on success the worksheet's active item is cleared so later
+regions land on the worksheet, not inside the block.
+
+**Malformed input behaviour.** Every named tool parses and validates its
+arguments before touching the worksheet (`InvalidSExpression` / parser errors
+throw `McpToolException` -> `isError:true` with a readable message).
+`mathcad_insert_raw` checks balanced parentheses and strings before insertion,
+then reads back `EquationSExpression`; an empty/placeholder read-back, a
+Mathcad error on the new region, or placeholders introduced by implicit child
+padding (e.g. `(@MATRIX 2 2 1)`) deletes the region and returns an error. All
+dispatcher callbacks catch exceptions inside the callback and rethrow on the
+MCP worker thread, so a rejected expression can never reach Mathcad's
+dispatcher unhandled-exception handler. An unsatisfiable solve block reports
+the solver error and removes the partial block; unknown identifiers, division
+by zero and similar calculation errors leave the existing error region (same
+as `mathcad_evaluate`) and leave the app usable.
+
+**Remaining limits.** The infix grammar covers arithmetic, comparisons, logic,
+`sqrt`, `abs`, function calls (including `det(M)` as a normal function call),
+`pi`, definitions/function definitions and unit scaling; it has no infix
+literal/index syntax for matrices or ranges (use `mathcad_define_matrix` /
+`mathcad_define_range`, then evaluate the name), no infix program syntax (use
+`mathcad_insert_raw`), and no symbolic keyword grammar in infix (use
+`mathcad_symbolic`). `mathcad_solve_block` uses Mathcad's own `find` solver
+only (guess-based numeric solve; no arbitrary symbolic system solver, and one
+solver call per block — `minerr`/`minimize`/`maximize`/`odesolve`/`pdesolve`
+or multiple solvers can be sent through `mathcad_insert_raw`). Limits and
+indefinite integrals are symbolic regions; definite integrals and derivatives
+are numeric evaluation regions. `mathcad_define_matrix` takes literal numbers
+only (no unit per element); unit handling on the named construct tools is
+limited to what the expression grammar supports (`mathcad_define` /
+`mathcad_evaluate` scaling). Symbolic results are returned as Mathcad's
+rendered s-expression text, not as a structured expression tree.
 
 Client config (remote HTTP MCP, opencode form; adapt the wrapper for other
 clients — the URL is the whole endpoint):

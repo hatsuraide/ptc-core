@@ -184,8 +184,11 @@ internal static class McpTools
 		 "Insert a live text region (style textbox default, or block/paragraph); returns {ok, region, text}.",
 		 WsSchema("\"text\":{\"type\":\"string\"},\"style\":{\"type\":\"string\",\"enum\":[\"textbox\",\"block\",\"paragraph\"]}", "text")),
 		("mathcad_list_regions",
-		 "List live regions of the active worksheet with type, expression text and computed result values.",
+		 "List live regions (type, expression, result); solve blocks list guesses, constraints, solver, values.",
 		 WsSchema()),
+		("mathcad_delete_region",
+		 "Delete the region at 0-based index (default: active region) of the active/named sheet; returns {ok, deleted}.",
+		 """{"type":"object","properties":{"index":{"type":"integer","description":"0-based region index from mathcad_list_regions (default: active region); not a worksheet index"},"worksheet":""" + WorksheetNameSchema + """}}"""),
 		("mathcad_evaluate_expression",
 		 "One-shot scratch worksheet: defines variables, evaluates expression, returns {ok, value, units}; scratch is discarded.",
 		 """{"type":"object","properties":{"expression":{"type":"string"},"variables":{"type":"object","description":"map of variable name to number or expression string"},"units":{"type":"string","description":"optional result units"}},"required":["expression"]}"""),
@@ -217,8 +220,10 @@ internal static class McpTools
 		 "Insert raw equation-editor s-expression as a live region (escape hatch); returns {ok, region, content, value?, error?}.",
 		 WsSchema("\"sexpr\":{\"type\":\"string\"}", "sexpr")),
 		("mathcad_solve_block",
-		 "Create a solve block (guesses, constraints, find) and return {ok, values, resultText, error?}.",
-		 WsSchema("\"guesses\":{\"type\":\"object\",\"additionalProperties\":{}},\"constraints\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"find\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}", "guesses,constraints,find")),
+		 "Solve block; bind (default true) defines solved vars, post evaluates exprs; returns {values, bound, post?}.",
+		 WsSchema("\"guesses\":{\"type\":\"object\",\"additionalProperties\":{}},\"constraints\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"find\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}," +
+			"\"bind\":{\"type\":\"boolean\",\"description\":\"default true: define each solved variable as name := value after the block (existing definitions are skipped)\"}," +
+			"\"post\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"expressions evaluated on the worksheet after binding; per-item {expression, ok, value?, error?}\"}", "guesses,constraints,find")),
 		("mathcad_quit",
 		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
 		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
@@ -524,6 +529,22 @@ internal static class McpTools
 		}
 		case "mathcad_list_regions":
 			return Json(McpLive.ListRegions(WorksheetAt(args)));
+		case "mathcad_delete_region":
+		{
+			// index here is the region index, so only the worksheet name/path selects the sheet.
+			JsonObject wsArgs = new JsonObject();
+			if (args.TryGetPropertyValue("worksheet", out JsonNode wsNode) && wsNode != null)
+			{
+				wsArgs["worksheet"] = wsNode.DeepClone();
+			}
+			object ws = WorksheetAt(wsArgs);
+			int? regionIndex = null;
+			if (args.TryGetPropertyValue("index", out JsonNode regionNode) && regionNode != null)
+			{
+				regionIndex = ParseIntNode(regionNode, "index");
+			}
+			return Json(McpLive.DeleteRegion(ws, regionIndex));
+		}
 		case "mathcad_evaluate_expression":
 		{
 			string expression = RequiredStr(args, "expression");
@@ -667,7 +688,28 @@ internal static class McpTools
 			{
 				throw new McpToolException("find must be an array of variable names");
 			}
-			return Json(McpLive.SolveBlock(ws, guessesObj, constraintsArr, findArr));
+			bool bind = BoolArg(args, "bind", true);
+			List<string> post = null;
+			if (args.TryGetPropertyValue("post", out JsonNode postNode) && postNode != null)
+			{
+				if (postNode is not JsonArray postArr)
+				{
+					throw new McpToolException("post must be an array of expression strings");
+				}
+				post = new List<string>();
+				for (int i = 0; i < postArr.Count; i++)
+				{
+					if (postArr[i] is JsonValue postValue && postValue.TryGetValue<string>(out string postText) && !string.IsNullOrWhiteSpace(postText))
+					{
+						post.Add(postText);
+					}
+					else
+					{
+						throw new McpToolException($"post[{i}] must be a non-empty expression string");
+					}
+				}
+			}
+			return Json(McpLive.SolveBlock(ws, guessesObj, constraintsArr, findArr, bind, post));
 		}
 		case "mathcad_quit":
 			return Json(Quit(args));
@@ -1606,7 +1648,10 @@ internal static class McpTools
 		"mathcad_status and mathcad_list_worksheets show which worksheet is active.\n" +
 		"authoring: mathcad_define {name, expression, units?} inserts a live definition name := expression (name may be f(x)).\n" +
 		"mathcad_evaluate {expression, units?} inserts an evaluation, recalculates and returns {ok, value, units, error?}.\n" +
-		"mathcad_insert_text {text, style?} inserts text; mathcad_list_regions lists live regions with expressions and results.\n" +
+		"mathcad_insert_text {text, style?} inserts text; mathcad_list_regions lists live regions with expressions and results\n" +
+		"(solve blocks: type solveBlock with guesses, constraints, solver and values).\n" +
+		"mathcad_delete_region {index?} deletes the region at the 0-based region index (default: active region); returns {ok, deleted}.\n" +
+		"Failed evaluations (ok:false) are removed from the sheet (region:-1, rolledBack:true); undefined-name errors add hint naming the symbol.\n" +
 		"one-shot: mathcad_evaluate_expression {expression, variables?, units?} defines variables in a scratch worksheet, evaluates, returns {ok, value, units}, and discards the scratch.\n" +
 		"Expressions use Mathcad Prime syntax: + - * / ^, parentheses, unary minus, sqrt, abs, sin, cos, tan, exp, ln, log, pi, comparisons and function calls.\n" +
 		"values: mathcad_set_value, mathcad_set_string, mathcad_set_sexpr, mathcad_set_matrix, mathcad_set_values.\n" +
@@ -1618,6 +1663,9 @@ internal static class McpTools
 		"mathcad_insert_sum / mathcad_insert_product {expression, variable, lower, upper}, mathcad_insert_limit {expression, variable, approach, side?} insert evaluations.\n" +
 		"mathcad_symbolic {expression, keywords?} inserts a symbolic evaluation (keywords e.g. expand, factor, simplify, solve); returns value/resultText.\n" +
 		"mathcad_solve_block {guesses, constraints, find} creates a solve block: guesses {x:1,y:1}, constraints ['x + y = 10','x - y = 2'], find ['x','y']; returns {values}.\n" +
+		"  bind (default true) then defines each solved variable as x := value after the block (names already defined are listed in skippedBindings),\n" +
+		"  so later mathcad_evaluate calls can use them; post ['x*y'] evaluates expressions afterwards -> post [{expression, ok, value?, resultText?, error?}]; bind:false skips both.\n" +
+		"mathcad_insert_derivative needs the differentiation variable defined on the worksheet first (e.g. mathcad_define x := 1).\n" +
 		"mathcad_insert_raw {sexpr} inserts any raw equation-editor s-expression (escape hatch for constructs without a named tool); read-back guarded like all insert tools.\n" +
 		"Malformed input fails with isError=true and leaves no placeholder region; the worksheet stays usable.\n" +
 		"Typical flow: workspace_create -> mathcad_define (variables) -> mathcad_evaluate -> mathcad_list_regions -> save -> close.\n" +

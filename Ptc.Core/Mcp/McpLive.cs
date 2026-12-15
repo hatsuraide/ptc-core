@@ -487,24 +487,169 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			object item = InsertMathRegion(ctx, sexpr, unitSexpr);
-			RecalculateAndWait(ctx);
-			int index = IndexOfItem(ctx.ViewModel, item);
-			JsonObject result = new JsonObject
+			return EvaluateCore(ctx, expression, sexpr, unitSexpr);
+		});
+	}
+
+	private static JsonObject EvaluateCore(LiveContext ctx, string expression, string sexpr, string unitSexpr)
+	{
+		object item = InsertMathRegion(ctx, sexpr, unitSexpr);
+		RecalculateAndWait(ctx);
+		int index = IndexOfItem(ctx.ViewModel, item);
+		JsonObject result = new JsonObject
+		{
+			["region"] = index
+		};
+		AddEquationResult(result, item, requireValue: true, includeUnitsAlways: true);
+		FinishEvaluation(ctx, result, item, expression, null, null);
+		return result;
+	}
+
+	// ------------------------------------------------------------------ failed evaluations: hint + rollback
+
+	private static readonly HashSet<string> BuiltinNames = new HashSet<string>(StringComparer.Ordinal)
+	{
+		"pi", "π", "e", "i", "j", "g", "∞", "inf", "ORIGIN", "TOL", "CTOL", "PRNCOLWIDTH", "PRNPRECISION",
+		"sin", "cos", "tan", "cot", "sec", "csc", "asin", "acos", "atan", "atan2", "acot", "asec", "acsc",
+		"sinh", "cosh", "tanh", "coth", "sech", "csch", "asinh", "acosh", "atanh", "acoth",
+		"exp", "ln", "log", "sqrt", "abs", "floor", "ceil", "round", "trunc", "mod", "sign", "signum",
+		"max", "min", "mean", "median", "stdev", "Stdev", "var", "Var", "length", "rows", "cols", "last",
+		"Re", "Im", "arg", "csgn", "if", "root", "polyroots", "find", "minerr", "maximize", "minimize",
+		"identity", "augment", "stack", "submatrix", "transpose", "linspace", "logspace", "sum", "norm",
+		"m", "cm", "mm", "km", "s", "min", "hr", "kg", "gm", "N", "kN", "Pa", "kPa", "MPa", "J", "W", "kW",
+		"A", "V", "K", "Hz", "deg", "rad", "L", "ft", "in", "yd", "mi", "lb", "lbf", "psi", "atm", "bar"
+	};
+
+	private static bool HasError(JsonObject result)
+	{
+		return result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null && !string.IsNullOrEmpty(errNode.ToString());
+	}
+
+	/// <summary>
+	/// Sets ok from the error state; on failure adds an undefined-identifier hint and
+	/// removes the failed region so no error region is left on the worksheet.
+	/// </summary>
+	private static void FinishEvaluation(LiveContext ctx, JsonObject result, object item, string hintExpression, IEnumerable<string> localNames, string derivativeVariable)
+	{
+		bool hasError = HasError(result);
+		result["ok"] = !hasError;
+		if (!hasError)
+		{
+			return;
+		}
+		AddUndefinedHint(ctx, result, hintExpression, localNames, derivativeVariable);
+		RollBackRegion(ctx, result, item);
+	}
+
+	/// <summary>Same as FinishEvaluation for results whose ok flag is already set (symbolic regions).</summary>
+	private static void FinishSymbolic(LiveContext ctx, JsonObject result, object item, string hintExpression, IEnumerable<string> localNames)
+	{
+		bool ok = result.TryGetPropertyValue("ok", out JsonNode okNode) && okNode is JsonValue okValue && okValue.TryGetValue<bool>(out bool okFlag) && okFlag;
+		if (ok && !HasError(result))
+		{
+			return;
+		}
+		result["ok"] = false;
+		AddUndefinedHint(ctx, result, hintExpression, localNames, null);
+		RollBackRegion(ctx, result, item);
+	}
+
+	private static void RollBackRegion(LiveContext ctx, JsonObject result, object item)
+	{
+		if (item == null)
+		{
+			return;
+		}
+		DeleteTopLevelItem(ctx, item);
+		if (IndexOfItem(ctx.ViewModel, item) < 0)
+		{
+			result["region"] = -1;
+			result["rolledBack"] = true;
+		}
+		else
+		{
+			result["rolledBack"] = false;
+		}
+	}
+
+	private static void AddUndefinedHint(LiveContext ctx, JsonObject result, string expression, IEnumerable<string> localNames, string derivativeVariable)
+	{
+		try
+		{
+			string error = result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null ? errNode.ToString() : "";
+			if (error.IndexOf("undefined", StringComparison.OrdinalIgnoreCase) < 0 &&
+				error.IndexOf("not defined", StringComparison.OrdinalIgnoreCase) < 0)
 			{
-				["region"] = index
-			};
-			AddEquationResult(result, item, requireValue: true, includeUnitsAlways: true);
-			if (!result.TryGetPropertyValue("error", out JsonNode errNode) || errNode == null || string.IsNullOrEmpty(errNode.ToString()))
+				return;
+			}
+			CollectWorksheetDefinitions(ctx, out HashSet<string> variables, out HashSet<string> functions);
+			HashSet<string> local = new HashSet<string>(localNames ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+			List<string> candidates = new List<string>();
+			foreach (string name in MathExpr.ExtractIdentifiers(expression))
 			{
-				result["ok"] = true;
+				if (variables.Contains(name) || functions.Contains(name) || BuiltinNames.Contains(name) || local.Contains(name))
+				{
+					continue;
+				}
+				candidates.Add(name);
+			}
+			string variable = (derivativeVariable ?? "").Trim();
+			if (variable.Length > 0 && !variables.Contains(variable) && !candidates.Contains(variable))
+			{
+				candidates.Add(variable);
+			}
+			List<string> parts = new List<string>();
+			if (candidates.Count > 0)
+			{
+				parts.Add("undefined identifier: " + string.Join(", ", candidates));
+			}
+			if (variable.Length > 0)
+			{
+				parts.Add("the differentiation variable " + variable + " must already be defined on the worksheet (e.g. mathcad_define " + variable + " := 1 first)");
+			}
+			if (parts.Count > 0)
+			{
+				result["hint"] = string.Join("; ", parts);
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	/// <summary>
+	/// Top-level worksheet definitions: plain variable definitions (:= / @GLOBAL_DEF with an
+	/// identifier or (@LABEL VARIABLE name) LHS) and function definitions (@FUNCTION name ...).
+	/// </summary>
+	private static void CollectWorksheetDefinitions(LiveContext ctx, out HashSet<string> variables, out HashSet<string> functions)
+	{
+		variables = new HashSet<string>(StringComparer.Ordinal);
+		functions = new HashSet<string>(StringComparer.Ordinal);
+		if (!SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) || itemsObj is not IEnumerable items)
+		{
+			return;
+		}
+		foreach (object item in items)
+		{
+			if (item == null || !SafeGet(item, "EquationSExpression", out object sexprObj))
+			{
+				continue;
+			}
+			string sexpr = Convert.ToString(sexprObj) ?? "";
+			string name = MathExpr.DefinitionName(sexpr, out bool isFunction);
+			if (string.IsNullOrEmpty(name))
+			{
+				continue;
+			}
+			if (isFunction)
+			{
+				functions.Add(name);
 			}
 			else
 			{
-				result["ok"] = false;
+				variables.Add(name);
 			}
-			return result;
-		});
+		}
 	}
 
 	// ------------------------------------------------------------------ mathcad_insert_text
@@ -546,6 +691,84 @@ internal static class McpLive
 		});
 	}
 
+	// ------------------------------------------------------------------ mathcad_delete_region
+
+	public static JsonObject DeleteRegion(object realWs, int? index)
+	{
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			List<object> items = new List<object>();
+			if (SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) && itemsObj is IEnumerable enumerable)
+			{
+				items.AddRange(enumerable.Cast<object>());
+			}
+			int before = items.Count;
+			object target;
+			int targetIndex;
+			if (index.HasValue)
+			{
+				targetIndex = index.Value;
+				if (targetIndex < 0 || targetIndex >= before)
+				{
+					throw new McpToolException(before == 0
+						? "worksheet has no regions"
+						: "index " + targetIndex + " is out of range (0.." + (before - 1) + ")");
+				}
+				target = items[targetIndex];
+			}
+			else
+			{
+				target = null;
+				if (SafeGet(ctx.ViewModel, "ActiveItem", out object active) && active != null)
+				{
+					target = active;
+				}
+				else if (SafeGet(ctx.ViewModel, "ActiveSection", out object section) && section != null &&
+					SafeGet(section, "ActiveItem", out object sectionActive) && sectionActive != null)
+				{
+					target = sectionActive;
+				}
+				if (target == null)
+				{
+					throw new McpToolException("no active region; pass index (see mathcad_list_regions)");
+				}
+				targetIndex = items.FindIndex(o => ReferenceEquals(o, target));
+				if (targetIndex < 0)
+				{
+					throw new McpToolException("the active item is not a top-level region; pass index (see mathcad_list_regions)");
+				}
+			}
+			if (target == null)
+			{
+				throw new McpToolException("region " + targetIndex + " cannot be deleted");
+			}
+			DeleteTopLevelItem(ctx, target);
+			int after = 0;
+			if (SafeGet(ctx.ViewModel, "WorksheetItems", out object afterObj) && afterObj is IEnumerable afterItems)
+			{
+				after = afterItems.Cast<object>().Count();
+			}
+			if (after >= before || IndexOfItem(ctx.ViewModel, target) >= 0)
+			{
+				throw new McpToolException("Mathcad did not delete region " + targetIndex);
+			}
+			try
+			{
+				RecalculateAndWait(ctx);
+			}
+			catch (McpToolException)
+			{
+			}
+			return new JsonObject
+			{
+				["ok"] = true,
+				["deleted"] = targetIndex,
+				["count"] = after
+			};
+		});
+	}
+
 	// ------------------------------------------------------------------ mathcad_list_regions
 
 	public static JsonObject ListRegions(object realWs)
@@ -566,6 +789,10 @@ internal static class McpLive
 					if (item == null)
 					{
 						region["type"] = "unknown";
+					}
+					else if (item.GetType().Name.Contains("SolveBlock", StringComparison.Ordinal))
+					{
+						DescribeSolveBlock(region, item);
 					}
 					else if (McpReflect.TryGetProperty(item, "EquationSExpression", out object sexprObj))
 					{
@@ -618,6 +845,152 @@ internal static class McpLive
 				["regions"] = regions
 			};
 		});
+	}
+
+	/// <summary>
+	/// Unpacks a SolveBlockControl (public GuessValues / Constraints / Solver, falling back to
+	/// WhiteboardItems classified by s-expression head).  Never throws; unreadable fields are omitted.
+	/// </summary>
+	private static void DescribeSolveBlock(JsonObject region, object sb)
+	{
+		region["type"] = "solveBlock";
+		try
+		{
+			List<object> guessItems = null;
+			List<object> constraintItems = null;
+			object solverItem = null;
+			if (SafeGet(sb, "GuessValues", out object guessObj) && guessObj is IEnumerable guessEnum)
+			{
+				guessItems = guessEnum.Cast<object>().Where(o => o != null).ToList();
+			}
+			if (SafeGet(sb, "Constraints", out object constraintObj) && constraintObj is IEnumerable constraintEnum)
+			{
+				constraintItems = constraintEnum.Cast<object>().Where(o => o != null).ToList();
+			}
+			if (SafeGet(sb, "Solver", out object solverObj))
+			{
+				solverItem = solverObj;
+			}
+			if ((guessItems == null || constraintItems == null || solverItem == null) &&
+				SafeGet(sb, "WhiteboardItems", out object childObj) && childObj is IEnumerable children)
+			{
+				List<object> fallbackGuesses = new List<object>();
+				List<object> fallbackConstraints = new List<object>();
+				object fallbackSolver = null;
+				foreach (object child in children)
+				{
+					if (child == null)
+					{
+						continue;
+					}
+					string head = SExprHead(ReadBack(child));
+					if (head == ":=" || head == "@GLOBAL_DEF")
+					{
+						fallbackGuesses.Add(child);
+					}
+					else if (head == "=")
+					{
+						fallbackSolver = child;
+					}
+					else if (head.Length > 0)
+					{
+						fallbackConstraints.Add(child);
+					}
+				}
+				guessItems ??= fallbackGuesses;
+				constraintItems ??= fallbackConstraints;
+				solverItem ??= fallbackSolver;
+			}
+
+			if (guessItems != null)
+			{
+				JsonArray guesses = new JsonArray();
+				foreach (object guess in guessItems)
+				{
+					JsonNode entry = DescribeGuess(ReadBack(guess));
+					if (entry != null)
+					{
+						guesses.Add((JsonNode)entry);
+					}
+				}
+				region["guesses"] = guesses;
+			}
+			if (constraintItems != null)
+			{
+				JsonArray constraints = new JsonArray();
+				foreach (object constraint in constraintItems)
+				{
+					string text = MathExpr.RenderSExpr(ReadBack(constraint)).Trim();
+					if (text.Length > 0)
+					{
+						constraints.Add(JsonValue.Create(text));
+					}
+				}
+				region["constraints"] = constraints;
+			}
+			if (solverItem != null)
+			{
+				string solverText = MathExpr.RenderSExpr(ReadBack(solverItem)).Trim();
+				if (solverText.EndsWith("=", StringComparison.Ordinal))
+				{
+					solverText = solverText.Substring(0, solverText.Length - 1).TrimEnd();
+				}
+				if (solverText.Length > 0)
+				{
+					region["solver"] = solverText;
+				}
+				JsonObject solved = new JsonObject();
+				AddEquationResult(solved, solverItem, requireValue: false);
+				if (solved.TryGetPropertyValue("error", out JsonNode solveErr) && solveErr != null && solveErr.ToString().Length > 0)
+				{
+					region["error"] = solveErr.ToString();
+				}
+				if (solved.TryGetPropertyValue("value", out JsonNode solvedValue) && solvedValue != null)
+				{
+					List<double> flat = new List<double>();
+					FlattenNumbers(solvedValue, flat);
+					// find(H, A): the first identifier is the solver function, the rest are the unknowns.
+					List<string> unknowns = MathExpr.ExtractIdentifiers(solverText).Skip(1).ToList();
+					if (unknowns.Count > 0 && flat.Count >= unknowns.Count)
+					{
+						JsonObject values = new JsonObject();
+						for (int i = 0; i < unknowns.Count; i++)
+						{
+							values[unknowns[i]] = JsonValue.Create(flat[i]);
+						}
+						region["values"] = values;
+					}
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	private static JsonNode DescribeGuess(string sexpr)
+	{
+		string rendered = MathExpr.RenderSExpr(sexpr).Trim();
+		string name = MathExpr.DefinedVariableName(sexpr);
+		int assign = rendered.IndexOf(":=", StringComparison.Ordinal);
+		if (string.IsNullOrEmpty(name) || assign < 0)
+		{
+			return rendered.Length > 0 ? JsonValue.Create(rendered) : null;
+		}
+		string valueText = rendered.Substring(assign + 2).Trim();
+		JsonObject entry = new JsonObject
+		{
+			["name"] = name
+		};
+		if (double.TryParse(valueText, NumberStyles.Float, CultureInfo.InvariantCulture, out double numeric) && double.IsFinite(numeric))
+		{
+			entry["value"] = numeric;
+		}
+		else
+		{
+			entry["value"] = valueText;
+		}
+		return entry;
 	}
 
 	private static string SExprHead(string sexpr)
@@ -809,7 +1182,8 @@ internal static class McpLive
 
 	// ------------------------------------------------------------------ calculus / summation / limit / symbolic
 
-	private static JsonObject InsertEvaluationRegion(LiveContext ctx, string sexpr, bool includeContent = false)
+	private static JsonObject InsertEvaluationRegion(LiveContext ctx, string sexpr, bool includeContent = false,
+		string hintExpression = null, IEnumerable<string> localNames = null, string derivativeVariable = null)
 	{
 		object item = InsertMathRegion(ctx, sexpr, null);
 		RecalculateAndWait(ctx);
@@ -823,8 +1197,7 @@ internal static class McpLive
 		{
 			result["content"] = MathExpr.RenderSExpr(ReadBack(item));
 		}
-		bool hasError = result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null && !string.IsNullOrEmpty(errNode.ToString());
-		result["ok"] = !hasError;
+		FinishEvaluation(ctx, result, item, hintExpression, localNames, derivativeVariable);
 		return result;
 	}
 
@@ -834,7 +1207,7 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertEvaluationRegion(ctx, sexpr);
+			return InsertEvaluationRegion(ctx, sexpr, hintExpression: expression, derivativeVariable: variable);
 		});
 	}
 
@@ -845,7 +1218,11 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return indefinite ? InsertSymbolicRegion(ctx, sexpr) : InsertEvaluationRegion(ctx, sexpr);
+			string[] local = { (variable ?? "").Trim() };
+			string hintText = JoinHintExpressions(expression, lower, upper);
+			return indefinite
+				? InsertSymbolicRegion(ctx, sexpr, hintText, local)
+				: InsertEvaluationRegion(ctx, sexpr, hintExpression: hintText, localNames: local);
 		});
 	}
 
@@ -855,11 +1232,18 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertEvaluationRegion(ctx, sexpr);
+			return InsertEvaluationRegion(ctx, sexpr, hintExpression: JoinHintExpressions(expression, lower, upper),
+				localNames: new[] { (variable ?? "").Trim() });
 		});
 	}
 
-	private static JsonObject InsertSymbolicRegion(LiveContext ctx, string sexpr)
+	/// <summary>Concatenates the user-supplied expression parts so identifiers in bounds are hinted too.</summary>
+	private static string JoinHintExpressions(params string[] parts)
+	{
+		return string.Join(", ", parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => "(" + p + ")"));
+	}
+
+	private static JsonObject InsertSymbolicRegion(LiveContext ctx, string sexpr, string hintExpression = null, IEnumerable<string> localNames = null)
 	{
 		object item = InsertMathRegion(ctx, sexpr, null);
 		RecalculateAndWait(ctx);
@@ -876,6 +1260,7 @@ internal static class McpLive
 			result["content"] = content;
 		}
 		FillSymbolicResult(result, readBack, error);
+		FinishSymbolic(ctx, result, item, hintExpression, localNames);
 		return result;
 	}
 
@@ -922,7 +1307,7 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertSymbolicRegion(ctx, sexpr);
+			return InsertSymbolicRegion(ctx, sexpr, JoinHintExpressions(expression, approach), new[] { (variable ?? "").Trim() });
 		});
 	}
 
@@ -932,7 +1317,7 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertSymbolicRegion(ctx, sexpr);
+			return InsertSymbolicRegion(ctx, sexpr, expression);
 		});
 	}
 
@@ -980,7 +1365,7 @@ internal static class McpLive
 
 	// ------------------------------------------------------------------ mathcad_solve_block
 
-	public static JsonObject SolveBlock(object realWs, JsonObject guesses, JsonArray constraints, JsonArray find)
+	public static JsonObject SolveBlock(object realWs, JsonObject guesses, JsonArray constraints, JsonArray find, bool bind = true, IList<string> post = null)
 	{
 		List<string> guessSexprs = new List<string>();
 		if (guesses == null || guesses.Count == 0)
@@ -1040,6 +1425,8 @@ internal static class McpLive
 			}
 			List<object> created = new List<object>();
 			double gridStep = GetGridStep(ctx.ViewModel);
+			JsonObject result;
+			List<KeyValuePair<string, double>> solved = new List<KeyValuePair<string, double>>();
 			try
 			{
 				foreach (string guessSexpr in guessSexprs)
@@ -1064,7 +1451,7 @@ internal static class McpLive
 				catch (Exception)
 				{
 				}
-				JsonObject result = new JsonObject();
+				result = new JsonObject();
 				AddEquationResult(result, solverItem, requireValue: true, includeUnitsAlways: false);
 				string error = "";
 				if (result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null)
@@ -1087,12 +1474,14 @@ internal static class McpLive
 					for (int i = 0; i < findVars.Count; i++)
 					{
 						values[findVars[i]] = JsonValue.Create(flat[i]);
+						solved.Add(new KeyValuePair<string, double>(findVars[i], flat[i]));
 					}
 					result["values"] = values;
 				}
 				else if (findVars.Count == 1 && flat.Count == 1)
 				{
 					values[findVars[0]] = JsonValue.Create(flat[0]);
+					solved.Add(new KeyValuePair<string, double>(findVars[0], flat[0]));
 					result["values"] = values;
 				}
 				else
@@ -1100,8 +1489,9 @@ internal static class McpLive
 					throw new McpToolException("solve block returned " + flat.Count + " values for " + findVars.Count + " unknowns");
 				}
 				result["ok"] = true;
+				result["region"] = IndexOfItem(ctx.ViewModel, sb);
+				// Leave the solve block: with it active, CreateNewEquation would route into it.
 				ClearActiveItem(ctx);
-				return result;
 			}
 			catch
 			{
@@ -1109,7 +1499,142 @@ internal static class McpLive
 				DeleteTopLevelItem(ctx, sb);
 				throw;
 			}
+
+			// The solve block itself succeeded; binding / post problems are reported per item.
+			JsonObject bound = new JsonObject();
+			result["bound"] = bound;
+			if (!bind)
+			{
+				return result;
+			}
+			JsonObject skipped = BindSolveResults(ctx, solved, bound);
+			if (skipped.Count > 0)
+			{
+				result["skippedBindings"] = skipped;
+			}
+			if (post != null && post.Count > 0)
+			{
+				result["post"] = EvaluatePostExpressions(ctx, post);
+			}
+			return result;
 		});
+	}
+
+	/// <summary>
+	/// Writes each solved find variable back onto the worksheet as name := value, after the
+	/// solve block.  Names that already have a top-level variable definition are skipped.
+	/// </summary>
+	private static JsonObject BindSolveResults(LiveContext ctx, List<KeyValuePair<string, double>> solved, JsonObject bound)
+	{
+		JsonObject skipped = new JsonObject();
+		CollectWorksheetDefinitions(ctx, out HashSet<string> defined, out HashSet<string> _);
+		List<(string name, double value, object item)> inserted = new List<(string, double, object)>();
+		foreach (KeyValuePair<string, double> kv in solved)
+		{
+			if (defined.Contains(kv.Key))
+			{
+				skipped[kv.Key] = "already defined";
+				continue;
+			}
+			if (!double.IsFinite(kv.Value))
+			{
+				skipped[kv.Key] = "non-finite value";
+				continue;
+			}
+			try
+			{
+				string valueText = kv.Value.ToString("R", CultureInfo.InvariantCulture);
+				object item = InsertMathRegion(ctx, MathExpr.ToDefinitionSExpression(kv.Key, valueText, null), null);
+				inserted.Add((kv.Key, kv.Value, item));
+				defined.Add(kv.Key);
+			}
+			catch (Exception ex)
+			{
+				skipped[kv.Key] = "bind failed: " + ex.Message;
+			}
+		}
+		if (inserted.Count == 0)
+		{
+			return skipped;
+		}
+		try
+		{
+			RecalculateAndWait(ctx);
+		}
+		catch (McpToolException ex)
+		{
+			foreach ((string name, double value, object item) in inserted)
+			{
+				bound[name] = JsonValue.Create(value);
+			}
+			skipped["_recalculate"] = ex.Message;
+			return skipped;
+		}
+		foreach ((string name, double value, object item) in inserted)
+		{
+			string error = ReadError(item);
+			if (error.Length > 0)
+			{
+				DeleteTopLevelItem(ctx, item);
+				skipped[name] = "bind failed: " + error;
+				continue;
+			}
+			bound[name] = JsonValue.Create(value);
+		}
+		return skipped;
+	}
+
+	/// <summary>
+	/// Evaluates each post expression on the worksheet like mathcad_evaluate.  Failures are
+	/// reported inside the item (and the failed region is rolled back), never thrown.
+	/// </summary>
+	private static JsonArray EvaluatePostExpressions(LiveContext ctx, IList<string> post)
+	{
+		JsonArray items = new JsonArray();
+		foreach (string expression in post)
+		{
+			JsonObject entry = new JsonObject
+			{
+				["expression"] = expression ?? ""
+			};
+			try
+			{
+				string sexpr = MathExpr.ToEvaluationSExpression(expression, null);
+				JsonObject evaluated = EvaluateCore(ctx, expression, sexpr, "");
+				bool ok = !HasError(evaluated);
+				entry["ok"] = ok;
+				if (ok && evaluated.TryGetPropertyValue("value", out JsonNode valueNode) && valueNode != null)
+				{
+					entry["value"] = valueNode.DeepClone();
+					entry["resultText"] = valueNode is JsonValue scalar && scalar.TryGetValue<double>(out double d)
+						? d.ToString("R", CultureInfo.InvariantCulture)
+						: valueNode is JsonValue text && text.TryGetValue<string>(out string s) ? s : valueNode.ToJsonString();
+				}
+				if (evaluated.TryGetPropertyValue("units", out JsonNode unitsNode) && unitsNode != null && unitsNode.ToString().Length > 0)
+				{
+					entry["units"] = unitsNode.ToString();
+				}
+				if (!ok)
+				{
+					entry["error"] = evaluated["error"]?.ToString() ?? "evaluation failed";
+					if (evaluated.TryGetPropertyValue("hint", out JsonNode hintNode) && hintNode != null)
+					{
+						entry["hint"] = hintNode.ToString();
+					}
+				}
+				else if (evaluated.TryGetPropertyValue("region", out JsonNode regionNode) && regionNode != null)
+				{
+					entry["region"] = regionNode.DeepClone();
+				}
+			}
+			catch (Exception ex)
+			{
+				entry["ok"] = false;
+				entry["error"] = ex.Message;
+			}
+			items.Add(entry);
+		}
+		return items;
 	}
 
 	private static object CreateChildEquation(LiveContext ctx, object sb, string sexpr)

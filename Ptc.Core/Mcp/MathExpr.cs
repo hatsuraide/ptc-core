@@ -466,6 +466,107 @@ internal static class MathExpr
 		return true;
 	}
 
+	/// <summary>
+	/// Distinct identifiers referenced by an expression, in order of first use.
+	/// Never throws: unparsable text yields an empty list.
+	/// </summary>
+	public static List<string> ExtractIdentifiers(string expression)
+	{
+		List<string> names = new List<string>();
+		if (string.IsNullOrWhiteSpace(expression))
+		{
+			return names;
+		}
+		try
+		{
+			HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+			foreach (Token token in Tokenize(expression))
+			{
+				if (token.Kind != TokenKind.Identifier || token.IsKeyword("not"))
+				{
+					continue;
+				}
+				if (seen.Add(token.Text))
+				{
+					names.Add(token.Text);
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return names;
+	}
+
+	/// <summary>
+	/// Name of the variable defined by a top-level definition s-expression
+	/// ((:= name ...) / (@GLOBAL_DEF name ...)); LHS may be a plain identifier or
+	/// (@LABEL VARIABLE name).  Function definitions (@FUNCTION ...) and anything
+	/// else return null.
+	/// </summary>
+	public static string DefinedVariableName(string sexpr)
+	{
+		string name = DefinitionName(sexpr, out bool isFunction);
+		return isFunction ? null : name;
+	}
+
+	/// <summary>
+	/// Name defined by a top-level definition s-expression.  isFunction is true for
+	/// (:= (@FUNCTION name (@ARGS ...)) ...).  Returns null when sexpr is not a definition.
+	/// </summary>
+	public static string DefinitionName(string sexpr, out bool isFunction)
+	{
+		isFunction = false;
+		if (string.IsNullOrWhiteSpace(sexpr))
+		{
+			return null;
+		}
+		try
+		{
+			int index = 0;
+			SNode root = ParseSNode(sexpr, ref index);
+			if (root == null || !root.IsList || root.List.Count < 2 || root.List[0].IsList)
+			{
+				return null;
+			}
+			string head = root.List[0].Atom;
+			if (head != ":=" && head != "@GLOBAL_DEF")
+			{
+				return null;
+			}
+			SNode lhs = root.List[1];
+			if (!lhs.IsList)
+			{
+				return lhs.IsString ? null : lhs.Atom;
+			}
+			if (lhs.List.Count == 3 && !lhs.List[0].IsList && lhs.List[0].Atom == "@LABEL" &&
+				!lhs.List[1].IsList && lhs.List[1].Atom == "VARIABLE" && !lhs.List[2].IsList)
+			{
+				return lhs.List[2].Atom;
+			}
+			if (lhs.List.Count >= 2 && !lhs.List[0].IsList && lhs.List[0].Atom == "@FUNCTION")
+			{
+				SNode fn = lhs.List[1];
+				// The function name may itself be labelled: (@LABEL FUNCTION f).
+				while (fn.IsList && fn.List.Count > 0)
+				{
+					fn = fn.List[fn.List.Count - 1];
+				}
+				if (fn.IsList || fn.IsString || string.IsNullOrEmpty(fn.Atom))
+				{
+					return null;
+				}
+				isFunction = true;
+				return fn.Atom;
+			}
+			return null;
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
 	// ------------------------------------------------------------------ parser
 
 	private static ExprNode Parse(string text)

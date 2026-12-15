@@ -739,6 +739,56 @@ internal static class McpLive
 	}
 
 	/// <summary>
+	/// Current (post-delete) 0-based indices of solve-block regions whose solver unknowns (identifiers after
+	/// the solver function, same parsing as StaleSolveUnknowns) include name, regardless of block status.
+	/// Empty when name still has a top-level variable definition (it is then not unbound).
+	/// </summary>
+	private static List<int> SolveBlocksWithUnknown(LiveContext ctx, string name)
+	{
+		List<int> indices = new List<int>();
+		if (string.IsNullOrEmpty(name) || !SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) || itemsObj is not IEnumerable items)
+		{
+			return indices;
+		}
+		try
+		{
+			CollectWorksheetDefinitions(ctx, out HashSet<string> variables, out HashSet<string> _);
+			if (variables.Contains(name))
+			{
+				return indices;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		int index = 0;
+		foreach (object item in items)
+		{
+			try
+			{
+				if (item != null && item.GetType().Name.Contains("SolveBlock", StringComparison.Ordinal))
+				{
+					JsonObject region = new JsonObject
+					{
+						["index"] = index
+					};
+					DescribeSolveBlock(region, item, ctx);
+					string solverText = region["solver"]?.ToString() ?? "";
+					if (solverText.Length > 0 && MathExpr.ExtractIdentifiers(solverText).Skip(1).Contains(name, StringComparer.Ordinal))
+					{
+						indices.Add(index);
+					}
+				}
+			}
+			catch (Exception)
+			{
+			}
+			index++;
+		}
+		return indices;
+	}
+
+	/// <summary>
 	/// Hint for a delete_region name miss: the worksheet's defined names (sorted, capped); variables
 	/// that are unknowns of a solve block in error are annotated " (stale)" as in list_regions.
 	/// </summary>
@@ -952,6 +1002,21 @@ internal static class McpLive
 					deleteResult["warnings"] = new JsonArray(JsonValue.Create(
 						"deleted definition '" + deletedDefinition + "' (was region " + targetIndex + "); still referenced by region(s) " +
 						string.Join(", ", referencing) + " (indices after this deletion)"));
+				}
+				// A solve block that still lists the deleted name as an unknown is now orphaned from its binding.
+				List<int> orphanBlocks = SolveBlocksWithUnknown(ctx, deletedDefinition);
+				if (orphanBlocks.Count > 0)
+				{
+					if (deleteResult["warnings"] is not JsonArray warnings)
+					{
+						warnings = new JsonArray();
+						deleteResult["warnings"] = warnings;
+					}
+					foreach (int blockIndex in orphanBlocks)
+					{
+						warnings.Add(JsonValue.Create("solve block region " + blockIndex + " still exists; " + deletedDefinition +
+							" is now unbound (delete it with mathcad_delete_region index " + blockIndex + ")"));
+					}
 				}
 			}
 			return deleteResult;
@@ -1537,7 +1602,7 @@ internal static class McpLive
 
 	/// <summary>
 	/// For a solve block in error, marks top-level definitions of its unknowns (find(H, A) -> H, A)
-	/// with stale/stale_reason: the block no longer solves, so whether their value matches it is unknown.
+	/// with stale/stale_reason/trusted:false: the block no longer solves, so whether their value matches it is unknown.
 	/// </summary>
 	private static void MarkStaleBindings(JsonObject solveRegion, List<(string name, JsonObject region)> definitionRegions,
 		Dictionary<string, string> staleNames)
@@ -1567,6 +1632,7 @@ internal static class McpLive
 					region["stale"] = true;
 					region["stale_reason"] = "worksheet definition " + name + " is an unknown of solve block region " + blockIndex +
 						", which is in error; its value may be stale";
+					region["trusted"] = false;
 					staleNames.TryAdd(name, blockIndex);
 				}
 			}
@@ -1578,7 +1644,7 @@ internal static class McpLive
 
 	/// <summary>
 	/// Marks math regions downstream of stale definitions (e.g. -log(H) after H went stale) with
-	/// stale/stale_reason, matching whole identifiers via MathExpr.ExtractIdentifiers.  Transitive:
+	/// stale/stale_reason/trusted:false, matching whole identifiers via MathExpr.ExtractIdentifiers.  Transitive:
 	/// a definition that becomes stale (B := 2*H) also marks its own users.  status and any cached
 	/// value are left untouched.
 	/// </summary>
@@ -1611,6 +1677,7 @@ internal static class McpLive
 					string blockIndex = staleNames[staleRef];
 					region["stale"] = true;
 					region["stale_reason"] = "references stale definition " + staleRef + " (solve block region " + blockIndex + " is in error)";
+					region["trusted"] = false;
 					if (!string.IsNullOrEmpty(definedName) && staleNames.TryAdd(definedName, blockIndex))
 					{
 						changed = true;
@@ -2254,8 +2321,15 @@ internal static class McpLive
 			// Names actually bound (x := value inserted after the block); solved values stay in values/value.
 			JsonArray bound = new JsonArray();
 			result["bound"] = bound;
+			// Find names with no top-level definition after the call (same shape as list_regions unbound); always present.
+			JsonArray unbound = new JsonArray();
 			if (!bind)
 			{
+				foreach (string name in findVars.Distinct(StringComparer.Ordinal).Where(n => !existing.Contains(n)))
+				{
+					unbound.Add(JsonValue.Create(name));
+				}
+				result["unbound"] = unbound;
 				AppendWarnings(result, signWarnings);
 				return result;
 			}
@@ -2264,6 +2338,23 @@ internal static class McpLive
 			{
 				result["skippedBindings"] = skipped;
 			}
+			HashSet<string> boundNames = new HashSet<string>(bound.Select(b => b?.ToString() ?? ""), StringComparer.Ordinal);
+			HashSet<string> definedAfter = existing;
+			try
+			{
+				CollectWorksheetDefinitions(ctx, out definedAfter, out HashSet<string> _);
+			}
+			catch (Exception)
+			{
+			}
+			foreach (string name in findVars.Distinct(StringComparer.Ordinal))
+			{
+				if (!boundNames.Contains(name) && !skipped.ContainsKey(name) && !definedAfter.Contains(name))
+				{
+					unbound.Add(JsonValue.Create(name));
+				}
+			}
+			result["unbound"] = unbound;
 			if (post != null && post.Count > 0)
 			{
 				JsonArray warnings = new JsonArray();

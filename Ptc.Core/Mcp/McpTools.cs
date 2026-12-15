@@ -201,7 +201,7 @@ internal static class McpTools
 		 "Insert a live text region (style textbox default, or block/paragraph); returns {ok, region, text}.",
 		 WsSchema("\"text\":{\"type\":\"string\"},\"style\":{\"type\":\"string\",\"enum\":[\"textbox\",\"block\",\"paragraph\"]}", "text")),
 		("mathcad_list_regions",
-		 "List live regions (type, content, value, status, stale?); solve blocks add guesses, constraints, values, bound/unbound.",
+		 "List live regions (type, content, value, status, stale?, trusted?); solve blocks add guesses, constraints, values, bound/unbound.",
 		 WsSchema()),
 		("mathcad_delete_region",
 		 "Delete one region by index, name or exact content; returns {ok, deleted (0-based region index), count, warnings?}.",
@@ -240,7 +240,7 @@ internal static class McpTools
 		 "Insert raw equation-editor s-expression as a live region (escape hatch); returns {ok, region, content, value?, error?}.",
 		 WsSchema("\"sexpr\":{\"type\":\"string\"}", "sexpr")),
 		("mathcad_solve_block",
-		 "Solve+bind: {ok,values,value,resultText,region,bound[],skippedBindings?,post?,warnings?}; value=[numbers] in find order, values=name map; on_conflict error|skip.",
+		 "Solve+bind: {ok,values,value,resultText,region,bound[],unbound[],skippedBindings?,post?,warnings?}; value=[numbers] in find order, values=name map; on_conflict error|skip.",
 		 WsSchema("\"guesses\":{\"type\":\"object\",\"additionalProperties\":{}},\"constraints\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"find\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}," +
 			"\"bind\":{\"type\":\"boolean\",\"description\":\"default true: define each solved variable as name := value after the block\"}," +
 			"\"on_conflict\":{\"type\":\"string\",\"enum\":[\"error\",\"skip\"],\"description\":\"default error: fail with {ok:false, error, conflicts, hint} (nothing created) if a guess/find name is already defined; skip: bind only the rest (skippedBindings; warnings if post uses a skipped name)\"}," +
@@ -1949,12 +1949,13 @@ internal static class McpTools
 		["mathcad_insert_text"] = new[] { "returns: {ok, region, text}" },
 		["mathcad_define_matrix"] = new[] { "returns: {ok, name, region, rows, columns, error?}" },
 		["mathcad_define_range"] = new[] { "returns: {ok, name, region, error?}", "start, step .. end when step is given" },
-		["mathcad_insert_derivative"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure, "the variable must be defined on the worksheet first (e.g. mathcad_define x := 1)" },
+		["mathcad_insert_derivative"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure, "the variable must be defined on the worksheet first (e.g. mathcad_define x := 1)",
+			"results are numeric evaluations at the variable's current worksheet definition (e.g. with x := 2 defined, d/dx(x^3) returns 12)" },
 		["mathcad_insert_integral"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure, "omit lower/upper for an indefinite integral" },
 		["mathcad_insert_sum"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
 		["mathcad_insert_product"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
 		["mathcad_insert_limit"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
-		["mathcad_symbolic"] = new[] { "returns: {ok, region, value, resultText, substituted?, note?, error?}", EvalFailure,
+		["mathcad_symbolic"] = new[] { "returns: {ok, region, value, resultText, content, units, substituted?, note?, error?}", EvalFailure,
 			"symbolic results use the sheet's current definitions: with x := 2 defined, (x+1)^3 expand gives 27;",
 			"  the result then adds substituted:[\"x\"] + note \"defined name(s) substituted from the sheet: x\" (omitted when none)",
 			"  use unassigned symbol names (e.g. t) when a symbolic polynomial is wanted" },
@@ -1968,6 +1969,7 @@ internal static class McpTools
 			"    on a definition whose name is an unknown of a solve block with status:\"error\" (bound or not, the block's solution is unknown)",
 			"  stale:true + stale_reason \"references stale definition H (solve block region N is in error)\" on any other math region whose",
 			"    expression uses a stale name (whole identifiers, transitive); its status and cached value are left as-is, so do not trust it",
+			"  trusted:false accompanies every stale:true (definitions and downstream regions); non-stale regions omit trusted",
 			"solveBlock: guesses, constraints, solver, values, status ok|error, error? (also set when a constraint/guess is broken)",
 			"  hint? \"undefined identifier: Ka\" on a block in error whose guesses/constraints/solver use names with no definition",
 			"  provenance vs top-level definitions: bound [names defined with the solved value], unbound [names with no definition]",
@@ -1982,14 +1984,18 @@ internal static class McpTools
 			"errors carry a hint: name not found lists the defined names (unknowns of a solve block in error marked \" (stale)\", e.g. \"A (stale), C\"); content not found notes reopened sheets may re-canonicalize content (e.g. 1.8E-05 -> 1.8 * 10 ^ -5); ambiguous name/content adds candidates [0-based indices] (retry with index)",
 			"warnings name regions referencing a deleted definition that are in error after the recalculation (mathcad_list_regions shows",
 			"  them with status:\"error\"); references that still evaluate (e.g. C as the built-in coulomb) are not listed; omitted when none",
-			"  e.g. \"deleted definition 'C' (was region 0); still referenced by region(s) 1 (indices after this deletion)\""
+			"  e.g. \"deleted definition 'C' (was region 0); still referenced by region(s) 1 (indices after this deletion)\"",
+			"deleting a definition whose name is an unknown of a remaining solve block (even one in error) also warns,",
+			"  e.g. \"solve block region 2 still exists; H is now unbound (delete it with mathcad_delete_region index 2)\" (indices after this deletion)"
 		},
 		["mathcad_solve_block"] = new[]
 		{
-			"returns: {ok, values, value, resultText, region, bound, skippedBindings?, post?, warnings?}",
+			"returns: {ok, values, value, resultText, region, bound[], unbound[], skippedBindings?, post?, warnings?}",
 			"  value is always a flat array of numbers in find order (one unknown -> [x]); values is the {name: value} map",
 			"  bound [\"H\", \"A\"] = names whose x := value definitions were inserted after the block (same shape as list_regions bound;",
 			"    solved values are in values/value); skippedBindings {name: reason}",
+			"  unbound [names] = find names with no top-level worksheet definition after the call (not in bound or skippedBindings;",
+			"    same shape as list_regions unbound); always present, possibly empty; with bind:false = find names not already defined",
 			"  post [{expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}]; with post_insert:false items come back with region:-1 and removed:true",
 			"conflict (on_conflict \"error\"): {ok:false, error, tool, conflicts:[...], hint}, nothing created",
 			"  e.g. error \"solve_block: variable(s) already defined on the worksheet: H\", hint \"pass on_conflict:\\\"skip\\\" to bind only the rest\"",
@@ -1997,7 +2003,7 @@ internal static class McpTools
 			"warnings also flag a find variable solved negative from a positive guess (add a constraint such as H > 0 for a positive root)"
 		},
 		["mathcad_set_values"] = new[] { "returns: {count, timeout_seconds, results:[per-item return codes]}" },
-		["mathcad_help"] = new[] { "returns: {help} (index) or {tool, help} (details for one tool)" }
+		["mathcad_help"] = new[] { "returns: {help, flow, defaults, errors, syntax, tools:{group: [full mathcad_ names]}} (index) or {ok, tool, help} (details for one tool)" }
 	};
 
 	/// <summary>Short meanings for arguments whose schema has no (short) description.</summary>
@@ -2035,13 +2041,108 @@ internal static class McpTools
 		["post_insert"] = "default true; false = preview (post regions removed)"
 	};
 
+	/// <summary>
+	/// No-tool mathcad_help result: the packed help string (unchanged, for compatibility) plus structured
+	/// fields parsed from it: flow, defaults, errors, syntax and tools {group: [full mathcad_ names]}.
+	/// </summary>
+	private static JsonObject HelpIndex()
+	{
+		string flow = "", defaults = "", errors = "", syntax = "";
+		JsonObject tools = new JsonObject();
+		JsonArray currentGroup = null;
+		foreach (string rawLine in HelpText.Split('\n'))
+		{
+			if (rawLine.StartsWith("Flow:", StringComparison.Ordinal))
+			{
+				flow = rawLine;
+			}
+			else if (rawLine.StartsWith("Defaults:", StringComparison.Ordinal))
+			{
+				defaults = rawLine;
+			}
+			else if (rawLine.StartsWith("Errors:", StringComparison.Ordinal))
+			{
+				errors = rawLine;
+			}
+			else if (rawLine.StartsWith("Expressions ", StringComparison.Ordinal))
+			{
+				syntax = rawLine;
+			}
+			else if (rawLine.StartsWith("    ", StringComparison.Ordinal) && currentGroup != null)
+			{
+				// Continuation of the previous group's tool list.
+				AddHelpToolNames(currentGroup, rawLine);
+			}
+			else if (rawLine.StartsWith("  ", StringComparison.Ordinal))
+			{
+				int colon = rawLine.IndexOf(':');
+				if (colon < 0)
+				{
+					continue;
+				}
+				string group = StripHelpParenthetical(rawLine.Substring(0, colon)).Trim();
+				currentGroup = new JsonArray();
+				tools[group] = currentGroup;
+				AddHelpToolNames(currentGroup, rawLine.Substring(colon + 1));
+			}
+		}
+		return new JsonObject
+		{
+			["help"] = HelpText,
+			["flow"] = flow,
+			["defaults"] = defaults,
+			["errors"] = errors,
+			["syntax"] = syntax,
+			["tools"] = tools
+		};
+	}
+
+	/// <summary>Adds "mathcad_"-prefixed names from a comma-separated help tool list (parenthetical notes dropped).</summary>
+	private static void AddHelpToolNames(JsonArray target, string list)
+	{
+		foreach (string part in StripHelpParenthetical(list).Split(','))
+		{
+			string name = part.Trim();
+			if (name.Length > 0)
+			{
+				target.Add(JsonValue.Create("mathcad_" + name));
+			}
+		}
+	}
+
+	/// <summary>Removes "(...)" notes from a help index fragment.</summary>
+	private static string StripHelpParenthetical(string text)
+	{
+		System.Text.StringBuilder sb = new System.Text.StringBuilder(text.Length);
+		int depth = 0;
+		foreach (char c in text)
+		{
+			if (c == '(')
+			{
+				depth++;
+			}
+			else if (c == ')')
+			{
+				if (depth > 0)
+				{
+					depth--;
+				}
+			}
+			else if (depth == 0)
+			{
+				sb.Append(c);
+			}
+		}
+		return sb.ToString();
+	}
+
 	/// <summary>mathcad_help: compact index, or one tool's description, arguments and return fields.</summary>
 	private static JsonObject Help(JsonObject args)
 	{
 		string tool = StrArg(args, "tool")?.Trim() ?? "";
 		if (tool.Length == 0)
 		{
-			return new JsonObject { ["help"] = HelpText };
+			return HelpIndex();
 		}
 		string fullName = tool.StartsWith("mathcad_", StringComparison.Ordinal) ? tool : "mathcad_" + tool;
 		int defIndex = Array.FindIndex(ToolDefs, d => string.Equals(d.name, fullName, StringComparison.Ordinal));
@@ -2106,6 +2207,7 @@ internal static class McpTools
 		lines.Add("failure: {ok:false, error, tool?, ...} as a normal result (isError:false)");
 		return new JsonObject
 		{
+			["ok"] = true,
 			["tool"] = def.name,
 			["help"] = string.Join("\n", lines)
 		};

@@ -880,6 +880,7 @@ internal static class McpLive
 			{
 				throw new McpToolException("Mathcad did not delete region " + targetIndex);
 			}
+			// Recalculate first so the reference warning below reflects post-deletion error states.
 			try
 			{
 				RecalculateAndWait(ctx);
@@ -929,6 +930,8 @@ internal static class McpLive
 	/// Current (post-delete) 0-based indices of top-level regions whose s-expression uses name as a
 	/// standalone identifier.  Math regions and solve-block children are scanned; text is not.
 	/// A region that redefines name only counts when name also appears beyond its own LHS.
+	/// Call after recalculation: only regions now in an error state (math region error / solve
+	/// block status error) are returned, so names that still resolve (built-in units such as C) are not.
 	/// </summary>
 	private static List<int> RegionsReferencingName(LiveContext ctx, string name)
 	{
@@ -948,7 +951,12 @@ internal static class McpLive
 					if (SafeGet(item, "WhiteboardItems", out object childObj) && childObj is IEnumerable children &&
 						children.Cast<object>().Any(child => child != null && pattern.IsMatch(ReadBack(child) ?? "")))
 					{
-						indices.Add(index);
+						JsonObject state = new JsonObject();
+						DescribeSolveBlock(state, item, null);
+						if (state["status"]?.ToString() == "error")
+						{
+							indices.Add(index);
+						}
 					}
 				}
 				else if (SafeGet(item, "EquationSExpression", out object sexprObj))
@@ -961,7 +969,12 @@ internal static class McpLive
 					}
 					if (uses > 0)
 					{
-						indices.Add(index);
+						JsonObject state = new JsonObject();
+						AddEquationResult(state, item, requireValue: false);
+						if (HasError(state))
+						{
+							indices.Add(index);
+						}
 					}
 				}
 			}
@@ -1049,7 +1062,7 @@ internal static class McpLive
 					}
 					else if (item.GetType().Name.Contains("SolveBlock", StringComparison.Ordinal))
 					{
-						DescribeSolveBlock(region, item);
+						DescribeSolveBlock(region, item, ctx);
 						solveBlocks.Add(region);
 					}
 					else if (McpReflect.TryGetProperty(item, "EquationSExpression", out object sexprObj))
@@ -1163,10 +1176,15 @@ internal static class McpLive
 	/// <summary>
 	/// Unpacks a SolveBlockControl (public GuessValues / Constraints / Solver, falling back to
 	/// WhiteboardItems classified by s-expression head).  Never throws; unreadable fields are omitted.
+	/// With ctx, a block in error also gets hint "undefined identifier: Ka" for guess / constraint /
+	/// solver identifiers that have no worksheet definition and are not built-in.
 	/// </summary>
-	private static void DescribeSolveBlock(JsonObject region, object sb)
+	private static void DescribeSolveBlock(JsonObject region, object sb, LiveContext ctx)
 	{
 		region["type"] = "solveBlock";
+		// Expressions (and the block's own guess names) used for the undefined-identifier hint.
+		List<string> hintExpressions = new List<string>();
+		HashSet<string> localNames = new HashSet<string>(StringComparer.Ordinal);
 		try
 		{
 			List<object> guessItems = null;
@@ -1220,7 +1238,20 @@ internal static class McpLive
 				JsonArray guesses = new JsonArray();
 				foreach (object guess in guessItems)
 				{
-					JsonNode entry = DescribeGuess(ReadBack(guess));
+					string guessSexpr = ReadBack(guess);
+					try
+					{
+						hintExpressions.Add(MathExpr.RenderSExpr(guessSexpr));
+						string guessName = MathExpr.DefinedVariableName(guessSexpr);
+						if (!string.IsNullOrEmpty(guessName))
+						{
+							localNames.Add(guessName);
+						}
+					}
+					catch (Exception)
+					{
+					}
+					JsonNode entry = DescribeGuess(guessSexpr);
 					if (entry != null)
 					{
 						guesses.Add((JsonNode)entry);
@@ -1237,6 +1268,7 @@ internal static class McpLive
 					if (text.Length > 0)
 					{
 						constraints.Add(JsonValue.Create(text));
+						hintExpressions.Add(text);
 					}
 				}
 				region["constraints"] = constraints;
@@ -1251,6 +1283,7 @@ internal static class McpLive
 				if (solverText.Length > 0)
 				{
 					region["solver"] = solverText;
+					hintExpressions.Add(solverText);
 				}
 				JsonObject solved = new JsonObject();
 				AddEquationResult(solved, solverItem, requireValue: false);
@@ -1300,6 +1333,43 @@ internal static class McpLive
 			}
 		}
 		region["status"] = HasError(region) ? "error" : "ok";
+		if (ctx != null && HasError(region))
+		{
+			AddSolveBlockUndefinedHint(ctx, region, hintExpressions, localNames);
+		}
+	}
+
+	/// <summary>
+	/// Adds hint "undefined identifier: Ka, Kb" to a solve block in error when its guess / constraint /
+	/// solver expressions use identifiers with no top-level definition that are not built-in or
+	/// guess names of the block (same filtering as the evaluate hints).  Omitted when none; never throws.
+	/// </summary>
+	private static void AddSolveBlockUndefinedHint(LiveContext ctx, JsonObject region, List<string> expressions, HashSet<string> localNames)
+	{
+		try
+		{
+			CollectWorksheetDefinitions(ctx, out HashSet<string> variables, out HashSet<string> functions);
+			List<string> missing = new List<string>();
+			foreach (string expression in expressions)
+			{
+				foreach (string name in MathExpr.ExtractIdentifiers(expression ?? ""))
+				{
+					if (variables.Contains(name) || functions.Contains(name) || BuiltinNames.Contains(name) ||
+						localNames.Contains(name) || missing.Contains(name))
+					{
+						continue;
+					}
+					missing.Add(name);
+				}
+			}
+			if (missing.Count > 0)
+			{
+				region["hint"] = "undefined identifier: " + string.Join(", ", missing);
+			}
+		}
+		catch (Exception)
+		{
+		}
 	}
 
 	/// <summary>First error reported by the solve block itself, a guess or a constraint; "" when none.</summary>
@@ -1366,12 +1436,15 @@ internal static class McpLive
 	/// <summary>
 	/// Adds bound / skippedBindings {name: reason} / unbound (and warnings) to a solved solve-block region by
 	/// comparing each solved unknown with the worksheet's top-level definition of the same name
-	/// (relative tolerance 1e-9).  Skipped for blocks with an error (their values are not trusted).
+	/// (relative tolerance 1e-9).  bound and unbound are always present (possibly empty arrays);
+	/// blocks with an error get empty bound/unbound only (their values are not trusted).
 	/// </summary>
 	private static void AddSolveProvenance(JsonObject region, Dictionary<string, List<(double? value, string text)>> definitions)
 	{
 		if (HasError(region) || region["values"] is not JsonObject values || values.Count == 0)
 		{
+			region["bound"] = new JsonArray();
+			region["unbound"] = new JsonArray();
 			return;
 		}
 		JsonArray bound = new JsonArray();
@@ -1405,10 +1478,7 @@ internal static class McpLive
 		{
 			region["skippedBindings"] = skipped;
 		}
-		if (unbound.Count > 0)
-		{
-			region["unbound"] = unbound;
-		}
+		region["unbound"] = unbound;
 		if (warnings.Count > 0)
 		{
 			region["warnings"] = warnings;
@@ -1417,7 +1487,7 @@ internal static class McpLive
 
 	/// <summary>
 	/// For a solve block in error, marks top-level definitions of its unknowns (find(H, A) -> H, A)
-	/// with stale/stale_reason: their value was bound from a block that no longer solves.
+	/// with stale/stale_reason: the block no longer solves, so whether their value matches it is unknown.
 	/// </summary>
 	private static void MarkStaleBindings(JsonObject solveRegion, List<(string name, JsonObject region)> definitionRegions,
 		Dictionary<string, string> staleNames)
@@ -1445,7 +1515,8 @@ internal static class McpLive
 				if (unknowns.Contains(name))
 				{
 					region["stale"] = true;
-					region["stale_reason"] = "bound value from solve block region " + blockIndex + ", which is in error";
+					region["stale_reason"] = "worksheet definition " + name + " is an unknown of solve block region " + blockIndex +
+						", which is in error; its value may be stale";
 					staleNames.TryAdd(name, blockIndex);
 				}
 			}
@@ -2124,7 +2195,8 @@ internal static class McpLive
 
 			// The solve block itself succeeded; binding / post problems are reported per item.
 			JsonArray signWarnings = NegativeRootWarnings(solved, positiveGuesses);
-			JsonObject bound = new JsonObject();
+			// Names actually bound (x := value inserted after the block); solved values stay in values/value.
+			JsonArray bound = new JsonArray();
 			result["bound"] = bound;
 			if (!bind)
 			{
@@ -2287,8 +2359,9 @@ internal static class McpLive
 	/// <summary>
 	/// Writes each solved find variable back onto the worksheet as name := value, after the
 	/// solve block.  Names that already have a top-level variable definition are skipped.
+	/// bound receives the names actually bound (array, same shape as list_regions solveBlock bound).
 	/// </summary>
-	private static JsonObject BindSolveResults(LiveContext ctx, List<KeyValuePair<string, double>> solved, JsonObject bound)
+	private static JsonObject BindSolveResults(LiveContext ctx, List<KeyValuePair<string, double>> solved, JsonArray bound)
 	{
 		JsonObject skipped = new JsonObject();
 		CollectWorksheetDefinitions(ctx, out HashSet<string> defined, out HashSet<string> _);
@@ -2329,7 +2402,7 @@ internal static class McpLive
 		{
 			foreach ((string name, double value, object item) in inserted)
 			{
-				bound[name] = JsonValue.Create(value);
+				bound.Add(JsonValue.Create(name));
 			}
 			skipped["_recalculate"] = ex.Message;
 			return skipped;
@@ -2343,7 +2416,7 @@ internal static class McpLive
 				skipped[name] = "bind failed: " + error;
 				continue;
 			}
-			bound[name] = JsonValue.Create(value);
+			bound.Add(JsonValue.Create(name));
 		}
 		return skipped;
 	}

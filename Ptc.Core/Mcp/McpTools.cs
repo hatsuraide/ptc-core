@@ -240,7 +240,7 @@ internal static class McpTools
 		 "Insert raw equation-editor s-expression as a live region (escape hatch); returns {ok, region, content, value?, error?}.",
 		 WsSchema("\"sexpr\":{\"type\":\"string\"}", "sexpr")),
 		("mathcad_solve_block",
-		 "Solve+bind; returns {ok,values,value,resultText,region,bound,skippedBindings?,post?,warnings?}; on_conflict error|skip.",
+		 "Solve+bind: {ok,values,value,resultText,region,bound[],skippedBindings?,post?,warnings?}; on_conflict error|skip.",
 		 WsSchema("\"guesses\":{\"type\":\"object\",\"additionalProperties\":{}},\"constraints\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"find\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}," +
 			"\"bind\":{\"type\":\"boolean\",\"description\":\"default true: define each solved variable as name := value after the block\"}," +
 			"\"on_conflict\":{\"type\":\"string\",\"enum\":[\"error\",\"skip\"],\"description\":\"default error: fail with {ok:false, error, conflicts, hint} (nothing created) if a guess/find name is already defined; skip: bind only the rest (skippedBindings; warnings if post uses a skipped name)\"}," +
@@ -1941,11 +1941,14 @@ internal static class McpTools
 			"returns: {count, regions:[{index, type, ...}]}; type math | text | solveBlock | <control type>",
 			"math: content, kind definition|evaluation, value?, units?, resultText?, error?, status ok|error",
 			"  status:\"error\" = the region has an error (e.g. undefined after a deletion); any value shown there is stale",
-			"  stale:true + stale_reason on a definition whose name is an unknown of a solve block with status:\"error\" (its bound value came from that broken block)",
+			"  stale:true + stale_reason \"worksheet definition H is an unknown of solve block region N, which is in error; its value may be stale\"",
+			"    on a definition whose name is an unknown of a solve block with status:\"error\" (bound or not, the block's solution is unknown)",
 			"  stale:true + stale_reason \"references stale definition H (solve block region N is in error)\" on any other math region whose",
 			"    expression uses a stale name (whole identifiers, transitive); its status and cached value are left as-is, so do not trust it",
 			"solveBlock: guesses, constraints, solver, values, status ok|error, error? (also set when a constraint/guess is broken)",
-			"  provenance vs top-level definitions: bound [defined with the solved value], unbound [no definition],",
+			"  hint? \"undefined identifier: Ka\" on a block in error whose guesses/constraints/solver use names with no definition",
+			"  provenance vs top-level definitions: bound [names defined with the solved value], unbound [names with no definition]",
+			"    (both always present as arrays, possibly empty; empty for a block in error),",
 			"  skippedBindings {name: reason} [defined with another value; same shape as solve_block] + warnings [\"solve block solved H = ... but the worksheet defines H := 0.5 (not bound)\"]",
 			"text: content"
 		},
@@ -1954,13 +1957,15 @@ internal static class McpTools
 			"returns: {ok, deleted (0-based index of the removed region), count, warnings?}",
 			"pass one selector; zero or several name/content matches is an error; the sheet is recalculated afterwards",
 			"errors carry a hint: name not found lists the defined names; content not found notes reopened sheets may re-canonicalize content (e.g. 1.8E-05 -> 1.8 * 10 ^ -5); ambiguous name/content adds candidates [0-based indices] (retry with index)",
-			"warnings name regions still referencing a deleted definition; mathcad_list_regions then shows them with status:\"error\"",
+			"warnings name regions referencing a deleted definition that are in error after the recalculation (mathcad_list_regions shows",
+			"  them with status:\"error\"); references that still evaluate (e.g. C as the built-in coulomb) are not listed; omitted when none",
 			"  e.g. \"deleted definition 'C' (was region 0); still referenced by region(s) 1 (indices after this deletion)\""
 		},
 		["mathcad_solve_block"] = new[]
 		{
 			"returns: {ok, values, value, resultText, region, bound, skippedBindings?, post?, warnings?}",
-			"  bound {name: value} = x := value definitions inserted after the block; skippedBindings {name: reason}",
+			"  bound [\"H\", \"A\"] = names whose x := value definitions were inserted after the block (same shape as list_regions bound;",
+			"    solved values are in values/value); skippedBindings {name: reason}",
 			"  post [{expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}]; with post_insert:false items come back with region:-1 and removed:true",
 			"conflict (on_conflict \"error\"): {ok:false, error, tool, conflicts:[...], hint}, nothing created; \"skip\" binds the rest and warns when post uses a skipped name",
 			"warnings also flag a find variable solved negative from a positive guess (add a constraint such as H > 0 for a positive root)"

@@ -860,7 +860,8 @@ internal static class McpLive
 				if (referencing.Count > 0)
 				{
 					deleteResult["warnings"] = new JsonArray(JsonValue.Create(
-						"deleted definition '" + deletedDefinition + "'; still referenced by region(s) " + string.Join(", ", referencing)));
+						"deleted definition '" + deletedDefinition + "' (was region " + targetIndex + "); still referenced by region(s) " +
+						string.Join(", ", referencing) + " (indices after this deletion)"));
 				}
 			}
 			return deleteResult;
@@ -1311,7 +1312,7 @@ internal static class McpLive
 	}
 
 	/// <summary>
-	/// Adds bound / skippedBindings / unbound (and warnings) to a solved solve-block region by
+	/// Adds bound / skippedBindings {name: reason} / unbound (and warnings) to a solved solve-block region by
 	/// comparing each solved unknown with the worksheet's top-level definition of the same name
 	/// (relative tolerance 1e-9).  Skipped for blocks with an error (their values are not trusted).
 	/// </summary>
@@ -1322,7 +1323,8 @@ internal static class McpLive
 			return;
 		}
 		JsonArray bound = new JsonArray();
-		JsonArray skipped = new JsonArray();
+		// name -> reason, same shape as mathcad_solve_block's skippedBindings
+		JsonObject skipped = new JsonObject();
 		JsonArray unbound = new JsonArray();
 		JsonArray warnings = new JsonArray();
 		foreach (KeyValuePair<string, JsonNode> kv in values)
@@ -1341,7 +1343,7 @@ internal static class McpLive
 				bound.Add(JsonValue.Create(kv.Key));
 				continue;
 			}
-			skipped.Add(JsonValue.Create(kv.Key));
+			skipped[kv.Key] = "already defined";
 			string defined = defs[defs.Count - 1].text;
 			warnings.Add(JsonValue.Create("solve block solved " + kv.Key + " = " + solved.ToString("R", CultureInfo.InvariantCulture) +
 				" but the worksheet defines " + kv.Key + " := " + (defined.Length > 0 ? defined : "?") + " (not bound)"));
@@ -1793,7 +1795,7 @@ internal static class McpLive
 		}
 		if (double.TryParse(trimmedResult, NumberStyles.Float, CultureInfo.InvariantCulture, out double numeric) && double.IsFinite(numeric))
 		{
-			result["value"] = numeric;
+			result["value"] = SnapNearInteger(numeric);
 		}
 		else
 		{
@@ -1819,8 +1821,41 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertSymbolicRegion(ctx, sexpr, expression);
+			JsonObject result = InsertSymbolicRegion(ctx, sexpr, expression);
+			AddSubstitutedNames(ctx, result, expression);
+			return result;
 		});
+	}
+
+	/// <summary>
+	/// On a successful symbolic result, lists the expression's identifiers that are assigned
+	/// variables on the worksheet (Mathcad substitutes their values): substituted [names] + note.
+	/// Both fields are omitted when no defined name is referenced.
+	/// </summary>
+	private static void AddSubstitutedNames(LiveContext ctx, JsonObject result, string expression)
+	{
+		try
+		{
+			if (result == null || !result.TryGetPropertyValue("ok", out JsonNode okNode) ||
+				okNode is not JsonValue okValue || !okValue.TryGetValue(out bool ok) || !ok)
+			{
+				return;
+			}
+			CollectWorksheetDefinitions(ctx, out HashSet<string> variables, out _);
+			List<string> substituted = MathExpr.ExtractIdentifiers(expression)
+				.Where(variables.Contains)
+				.Distinct(StringComparer.Ordinal)
+				.ToList();
+			if (substituted.Count == 0)
+			{
+				return;
+			}
+			result["substituted"] = new JsonArray(substituted.Select(n => (JsonNode)JsonValue.Create(n)).ToArray());
+			result["note"] = "defined name(s) substituted from the sheet: " + string.Join(", ", substituted);
+		}
+		catch (Exception)
+		{
+		}
 	}
 
 	// ------------------------------------------------------------------ mathcad_insert_raw
@@ -2424,8 +2459,29 @@ internal static class McpLive
 		}
 		if (node is JsonValue value && value.TryGetValue<double>(out double d))
 		{
-			flat.Add(d);
+			flat.Add(SnapNearInteger(d));
 		}
+	}
+
+	/// <summary>
+	/// Snaps floating-point fuzz on near-integer numeric results (12.000000000000014 -> 12):
+	/// a finite v with |v - round(v)| &lt;= 1e-9 * max(1, |v|) becomes round(v); anything else
+	/// (non-finite or outside tolerance) is returned unchanged. Applied to emitted JSON numbers
+	/// only, never to resultText.
+	/// </summary>
+	internal static double SnapNearInteger(double v)
+	{
+		if (!double.IsFinite(v))
+		{
+			return v;
+		}
+		double rounded = Math.Round(v);
+		if (Math.Abs(v - rounded) > 1e-9 * Math.Max(1, Math.Abs(v)))
+		{
+			return v;
+		}
+		return rounded == 0 ? 0.0 : rounded; // no "-0" in JSON
+
 	}
 
 	// ------------------------------------------------------------------ result reading
@@ -2675,7 +2731,7 @@ internal static class McpLive
 		case "integer":
 			if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double d))
 			{
-				value = double.IsFinite(d) ? JsonValue.Create(d) : JsonValue.Create(text);
+				value = double.IsFinite(d) ? JsonValue.Create(SnapNearInteger(d)) : JsonValue.Create(text);
 				return true;
 			}
 			return false;
@@ -2690,6 +2746,8 @@ internal static class McpLive
 			double re = 0, im = 0;
 			double.TryParse(reText, NumberStyles.Float, CultureInfo.InvariantCulture, out re);
 			double.TryParse(imText, NumberStyles.Float, CultureInfo.InvariantCulture, out im);
+			re = SnapNearInteger(re);
+			im = SnapNearInteger(im);
 			value = JsonValue.Create((im >= 0 ? re + "+" : re + "-") + Math.Abs(im).ToString("R", CultureInfo.InvariantCulture) + "i");
 			return true;
 		}

@@ -129,7 +129,7 @@ internal static class McpTools
 		 "Save a worksheet in place; index/worksheet default to active. Returns {ok}.",
 		 WsSchema()),
 		("mathcad_save_as",
-		 "Save worksheet under path (.mcdx/.mctx); title is live-only (not stored in file). Returns {ok, path, title?}.",
+		 "Save worksheet under path (.mcdx/.mctx); title live-only (not in file). Returns {ok, path, title?, active}.",
 		 WsSchema("\"path\":{\"type\":\"string\"}", "path")),
 		("mathcad_recalculate",
 		 "Recalculate the worksheet (Synchronize); index/worksheet default active. Returns {ok}.",
@@ -487,9 +487,9 @@ internal static class McpTools
 		}
 		case "mathcad_save_as":
 		{
-			(object ws, _) = ResolveWorksheet(args);
+			(object ws, int index) = ResolveWorksheet(args);
 			string path = ToWinPath(StrArg(args, "path") ?? throw new McpToolException("path is required"));
-			return Json(SaveAsPreservingTitle(ws, path));
+			return Json(SaveAsPreservingTitle(ws, path, index));
 		}
 		case "mathcad_recalculate":
 		{
@@ -1042,9 +1042,10 @@ internal static class McpTools
 	/// <summary>
 	/// SaveAs that keeps the live worksheet title: Mathcad may clear or reset it on SaveAs, so the
 	/// title captured beforehand is re-applied. Mathcad does not store the title in the .mcdx, so a
-	/// reopened file still reports an empty title.
+	/// reopened file still reports an empty title. The result's active flag uses the same
+	/// IsActiveIndex (Application.ActiveWorksheet) rule as open/workspace_create.
 	/// </summary>
-	private static JsonObject SaveAsPreservingTitle(object ws, string path)
+	private static JsonObject SaveAsPreservingTitle(object ws, string path, int index)
 	{
 		bool hadTitle = TryInvokeString(ws, "GetTitle", out string title) && title.Length > 0;
 		McpReflect.Invoke(ws, "SaveAs", path);
@@ -1069,6 +1070,7 @@ internal static class McpTools
 		{
 			result["title"] = finalTitle;
 		}
+		result["active"] = IsActiveIndex(App(), index);
 		return result;
 	}
 
@@ -1910,7 +1912,8 @@ internal static class McpTools
 			"the opened worksheet is activated; active is read from Application.ActiveWorksheet (matches list_worksheets)" },
 		["mathcad_open_ex"] = new[] { "returns: worksheet info {index, name, title, fullName, modified, readOnly, active, optionResults?}",
 			"the opened worksheet is activated; active is read from Application.ActiveWorksheet (matches list_worksheets)" },
-		["mathcad_save_as"] = new[] { "returns: {ok, path, title?}",
+		["mathcad_save_as"] = new[] { "returns: {ok, path, title?, active}",
+			"active is read from Application.ActiveWorksheet (same rule as open/workspace_create/list_worksheets)",
 			"the live title is re-applied after SaveAs if Mathcad changed it; Mathcad does not store the title in the .mcdx (a reopened file reports title \"\")" },
 		["mathcad_close"] = new[] { "returns: {ok, closed}", "save defaults to \"discard\"; pass \"save\" or \"prompt\" to keep changes" },
 		["mathcad_close_all"] = new[] { "returns: {ok, closed, remaining}; the blank Untitled sheet left afterwards counts as closed (pristine_blank:true)" },
@@ -1926,8 +1929,9 @@ internal static class McpTools
 		["mathcad_insert_sum"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
 		["mathcad_insert_product"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
 		["mathcad_insert_limit"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
-		["mathcad_symbolic"] = new[] { "returns: {ok, region, value, resultText, error?}", EvalFailure,
+		["mathcad_symbolic"] = new[] { "returns: {ok, region, value, resultText, substituted?, note?, error?}", EvalFailure,
 			"symbolic results use the sheet's current definitions: with x := 2 defined, (x+1)^3 expand gives 27;",
+			"  the result then adds substituted:[\"x\"] + note \"defined name(s) substituted from the sheet: x\" (omitted when none)",
 			"  use unassigned symbol names (e.g. t) when a symbolic polynomial is wanted" },
 		["mathcad_insert_raw"] = new[] { "returns: {ok, region, content, value?, error?}; escape hatch, read-back guarded (rejected input leaves no region)" },
 		["mathcad_list_regions"] = new[]
@@ -1940,14 +1944,15 @@ internal static class McpTools
 			"    expression uses a stale name (whole identifiers, transitive); its status and cached value are left as-is, so do not trust it",
 			"solveBlock: guesses, constraints, solver, values, status ok|error, error? (also set when a constraint/guess is broken)",
 			"  provenance vs top-level definitions: bound [defined with the solved value], unbound [no definition],",
-			"  skippedBindings [defined with another value] + warnings [\"solve block solved H = ... but the worksheet defines H := 0.5 (not bound)\"]",
+			"  skippedBindings {name: reason} [defined with another value; same shape as solve_block] + warnings [\"solve block solved H = ... but the worksheet defines H := 0.5 (not bound)\"]",
 			"text: content"
 		},
 		["mathcad_delete_region"] = new[]
 		{
 			"returns: {ok, deleted (0-based index of the removed region), count, warnings?}",
 			"pass one selector; zero or several name/content matches is an error; the sheet is recalculated afterwards",
-			"warnings name regions still referencing a deleted definition; mathcad_list_regions then shows them with status:\"error\""
+			"warnings name regions still referencing a deleted definition; mathcad_list_regions then shows them with status:\"error\"",
+			"  e.g. \"deleted definition 'C' (was region 0); still referenced by region(s) 1 (indices after this deletion)\""
 		},
 		["mathcad_solve_block"] = new[]
 		{

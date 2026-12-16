@@ -128,6 +128,7 @@ internal sealed class XpsJobState
 				_completion = XpsPrintConstants.XpsJobCancelled;
 				_jobStatus = XpsPrintConstants.E_ABORT;
 				_currentDocument = 1;
+				XpsPreviewCapture.Claim()?.Complete("print job cancelled");
 				SignalLocked();
 				return;
 			}
@@ -136,6 +137,7 @@ internal sealed class XpsJobState
 				_completion = XpsPrintConstants.XpsJobFailed;
 				_jobStatus = XpsPrintConstants.E_FAIL;
 				_currentDocument = 1;
+				XpsPreviewCapture.Claim()?.Complete("print job failed (xps capture fault)");
 				SignalLocked();
 				return;
 			}
@@ -143,7 +145,18 @@ internal sealed class XpsJobState
 			xps = _buffer.ToArray();
 		}
 
-		int hr = XpsToPdf.ConvertToFile(xps, _outputFileName, _dpi, ReportProgress, IsCancelled, out string error);
+		// Null unless mathcad_print_preview armed a capture: then PNG pages are written too.
+		XpsPreviewCapture.Session capture = XpsPreviewCapture.Claim();
+		int hr = XpsPrintConstants.E_FAIL;
+		string error = null;
+		try
+		{
+			hr = XpsToPdf.ConvertToFile(xps, _outputFileName, _dpi, ReportProgress, IsCancelled, capture, out error);
+		}
+		finally
+		{
+			capture?.Complete(hr >= 0 ? null : "pdf conversion failed: " + (error ?? (hr == XpsPrintConstants.E_ABORT ? "cancelled" : "unknown")));
+		}
 		lock (_sync)
 		{
 			if (hr == XpsPrintConstants.E_ABORT || _cancelled)

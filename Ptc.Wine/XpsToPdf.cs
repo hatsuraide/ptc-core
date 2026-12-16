@@ -44,6 +44,16 @@ internal static class XpsToPdf
 	/// </summary>
 	internal static int ConvertToFile(byte[] xpsBytes, string outputFileName, int dpi, Action<int, int> progress, Func<bool> isCancelled, out string error)
 	{
+		return ConvertToFile(xpsBytes, outputFileName, dpi, progress, isCancelled, null, out error);
+	}
+
+	/// <summary>
+	/// Same as above; when <paramref name="capture"/> is non-null every rendered page is also
+	/// written as PNG to the capture's base path (PNG failures are recorded on the capture and
+	/// never fail the PDF).  The caller completes the capture.
+	/// </summary>
+	internal static int ConvertToFile(byte[] xpsBytes, string outputFileName, int dpi, Action<int, int> progress, Func<bool> isCancelled, XpsPreviewCapture.Session capture, out string error)
+	{
 		string failure = null;
 		int result = XpsPrintConstants.E_FAIL;
 		int timedOut = 0;
@@ -51,7 +61,7 @@ internal static class XpsToPdf
 		{
 			try
 			{
-				result = ConvertOnStaThread(xpsBytes, outputFileName, dpi, progress, () => Volatile.Read(ref timedOut) != 0 || isCancelled());
+				result = ConvertOnStaThread(xpsBytes, outputFileName, dpi, progress, () => Volatile.Read(ref timedOut) != 0 || isCancelled(), capture);
 			}
 			catch (OperationCanceledException)
 			{
@@ -83,7 +93,7 @@ internal static class XpsToPdf
 		return result;
 	}
 
-	private static int ConvertOnStaThread(byte[] xpsBytes, string outputFileName, int dpi, Action<int, int> progress, Func<bool> isCancelled)
+	private static int ConvertOnStaThread(byte[] xpsBytes, string outputFileName, int dpi, Action<int, int> progress, Func<bool> isCancelled, XpsPreviewCapture.Session capture)
 	{
 		List<RenderedPage> pages = new List<RenderedPage>();
 		string tempXps = Path.Combine(Path.GetTempPath(), "ptccore-" + Guid.NewGuid().ToString("N") + ".xps");
@@ -99,6 +109,7 @@ internal static class XpsToPdf
 					paginator.ComputePageCount();
 					int pageCount = paginator.PageCount;
 					CoreLogger.Write("wine", "xps->pdf: pages=" + pageCount + ", dpi=" + dpi + ", pageSize=" + paginator.PageSize.Width.ToString("0.##", CultureInfo.InvariantCulture) + "x" + paginator.PageSize.Height.ToString("0.##", CultureInfo.InvariantCulture));
+					capture?.SetPageCount(pageCount, dpi);
 					for (int i = 0; i < pageCount; i++)
 					{
 						if (isCancelled())
@@ -114,7 +125,7 @@ internal static class XpsToPdf
 						{
 							throw new InvalidOperationException("paginator returned no page " + i);
 						}
-						pages.Add(RenderPage(page, dpi));
+						pages.Add(RenderPage(page, dpi, capture, i + 1));
 					}
 				}
 			}
@@ -143,7 +154,7 @@ internal static class XpsToPdf
 		return XpsPrintConstants.S_OK;
 	}
 
-	private static RenderedPage RenderPage(DocumentPage page, int dpi)
+	private static RenderedPage RenderPage(DocumentPage page, int dpi, XpsPreviewCapture.Session capture, int pageNumber)
 	{
 		Size size = page.Size;
 		double width = size.Width > 0 ? size.Width : 816.0;
@@ -169,6 +180,11 @@ internal static class XpsToPdf
 		bitmap.Render(canvas);
 		bitmap.Freeze();
 
+		if (capture != null)
+		{
+			WritePreviewPng(bitmap, capture, pageNumber);
+		}
+
 		BitmapSource rgb = new FormatConvertedBitmap(bitmap, PixelFormats.Bgr24, null, 0.0);
 		JpegBitmapEncoder encoder = new JpegBitmapEncoder
 		{
@@ -190,6 +206,33 @@ internal static class XpsToPdf
 			PixelHeight = pixelHeight,
 			Jpeg = jpeg
 		};
+	}
+
+	/// <summary>Writes the rendered page as PNG for an active preview capture; failures are recorded, not thrown.</summary>
+	private static void WritePreviewPng(BitmapSource bitmap, XpsPreviewCapture.Session capture, int pageNumber)
+	{
+		string pngPath = capture.PagePath(pageNumber);
+		try
+		{
+			string directory = Path.GetDirectoryName(Path.GetFullPath(pngPath));
+			if (!string.IsNullOrEmpty(directory))
+			{
+				Directory.CreateDirectory(directory);
+			}
+			PngBitmapEncoder png = new PngBitmapEncoder();
+			png.Frames.Add(BitmapFrame.Create(bitmap));
+			using (FileStream file = new FileStream(pngPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+			{
+				png.Save(file);
+			}
+			capture.AddImage(pngPath, bitmap.PixelWidth, bitmap.PixelHeight);
+		}
+		catch (Exception ex)
+		{
+			string message = "png page " + pageNumber + " (" + pngPath + "): " + ex.GetType().Name + ": " + ex.Message;
+			capture.RecordError(message);
+			CoreLogger.Write("wine", "xps preview " + message);
+		}
 	}
 
 	private static void WriteAtomic(string outputFileName, byte[] pdf)

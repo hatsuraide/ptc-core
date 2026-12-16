@@ -815,9 +815,10 @@ internal static class McpServer
 			Name = "McpTool-" + name
 		};
 		worker.Start();
-		if (!worker.Join(McpHost.ToolTimeoutMs))
+		int timeoutMs = McpTools.ToolTimeoutMs(name);
+		if (!worker.Join(timeoutMs))
 		{
-			int seconds = McpHost.ToolTimeoutMs / 1000;
+			int seconds = timeoutMs / 1000;
 			CoreLogger.Write("mcp", "tool " + name + " timed out after " + seconds + "s");
 			throw new McpToolException("tool '" + name + "' timed out after " + seconds + "s; outcome unknown (the call may still complete)") { Unexpected = true };
 		}

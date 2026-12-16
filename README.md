@@ -290,14 +290,15 @@ response. `initialize` reports `serverInfo.name = "mathcad-mcp-embedded"`,
 and bad `tools/call` params (unknown tool, non-object `arguments`, bad types)
 `-32602`.
 
-**50 tools**, all flat JSON results, matching the standalone server's shapes (plus the live construct / solve-block tools below):
+**52 tools**, all flat JSON results, matching the standalone server's shapes (plus the live construct / solve-block tools below):
 
 | group | tools |
 | --- | --- |
 | status / window | `mathcad_status`, `mathcad_visible`, `mathcad_active_worksheet`, `mathcad_quit` |
 | open / close | `mathcad_open`, `mathcad_open_ex`, `mathcad_workspace_create`, `mathcad_list_worksheets`, `mathcad_activate`, `mathcad_close`, `mathcad_close_all`, `mathcad_save`, `mathcad_save_as` |
 | calculation | `mathcad_recalculate`, `mathcad_pause`, `mathcad_resume`, `mathcad_set_title`, `mathcad_set_calculation_timeout` |
-| authoring | `mathcad_define`, `mathcad_evaluate`, `mathcad_insert_text`, `mathcad_list_regions`, `mathcad_delete_region`, `mathcad_evaluate_expression` |
+| authoring | `mathcad_define`, `mathcad_evaluate`, `mathcad_insert_text`, `mathcad_list_regions`, `mathcad_move_region`, `mathcad_delete_region`, `mathcad_evaluate_expression` |
+| export | `mathcad_print_preview` (print layout → PDF + PNG page images) |
 | constructs | `mathcad_define_matrix`, `mathcad_define_range`, `mathcad_insert_derivative`, `mathcad_insert_integral`, `mathcad_insert_sum`, `mathcad_insert_product`, `mathcad_insert_limit`, `mathcad_symbolic`, `mathcad_insert_raw`, `mathcad_solve_block` |
 | aliases | `mathcad_inputs`, `mathcad_outputs` |
 | values | `mathcad_set_value`, `mathcad_get_value`, `mathcad_get_value_as`, `mathcad_get_input_value`, `mathcad_set_string`, `mathcad_get_string`, `mathcad_set_sexpr`, `mathcad_get_sexpr`, `mathcad_set_matrix`, `mathcad_get_matrix`, `mathcad_get_input_matrix`, `mathcad_get_matrix_as`, `mathcad_set_values` |
@@ -415,7 +416,17 @@ different x values lay regions side by side (e.g. x≈19 left, x≈400 right —
 post evaluations directly below the block at the same x. `mathcad_list_regions` reports
 each region's `at:{x,y}` plus the top-level `layout` (page body size, grid cell).
 Mathcad evaluates top-to-bottom (left-to-right within a row), so a region must sit at a
-lower y than the definitions it uses.
+lower y than the definitions it uses. `mathcad_move_region {index?|name?|content?, at?|by?}`
+repositions an existing top-level region (absolute `at:{x,y}` or relative `by:{dx,dy}`),
+recalculates and returns `{ok, index, from, at, status?, error?}`.
+
+**Print preview.** `mathcad_print_preview {path?, pages?}` runs Mathcad's own PDF export for
+the worksheet (`IEngineeringDocument.SaveAsPdf_ForApiOnly`, captured by the in-DLL Xps→PDF
+pipeline) and returns the print-layout output: `<base>.pdf` for all pages plus `<base>-1.png`,
+`<base>-2.png`, … page images (`{ok, pdf, images:[{page,path,width,height}], pageCount, dpi}`).
+`path` is an absolute base path (Linux path maps to `Z:\...`; `.pdf`/`.png` suffix stripped);
+default `Z:\tmp\mathcad-preview-<sheet name>`. `pages` can limit which PNGs are kept (PDF always
+has every page). Page PNGs are rendered at the `[wine] pdf_dpi` resolution (default 150).
 
 **Remaining limits.** The infix grammar covers arithmetic, comparisons, logic,
 `sqrt`, `abs`, function calls (including `det(M)` as a normal function call),

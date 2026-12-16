@@ -214,6 +214,14 @@ internal static class McpTools
 			"\"name\":{\"type\":\"string\",\"description\":\"delete the definition region of this variable (e.g. x or f(x)); must match exactly one\"}," +
 			"\"content\":{\"type\":\"string\",\"description\":\"delete the region whose list_regions content equals this (trimmed); must match exactly one\"}," +
 			"\"worksheet\":" + WorksheetNameSchema + """},"description":"pass at most one of index, name, content"}"""),
+		("mathcad_move_region",
+		 "Move one region (index/name/content) to at:{x,y} or by:{dx,dy} DIPs; returns {ok, index, from, at, status?, error?}.",
+		 """{"type":"object","properties":{"index":{"type":"integer","description":"0-based region index from mathcad_list_regions (default: active region); not a worksheet index"},""" +
+			"\"name\":{\"type\":\"string\",\"description\":\"move the definition region of this variable (e.g. x or f(x)); must match exactly one\"}," +
+			"\"content\":{\"type\":\"string\",\"description\":\"move the region whose list_regions content equals this (trimmed); must match exactly one\"}," +
+			"\"at\":{\"type\":\"object\",\"description\":\"absolute target top-left in worksheet DIPs (x, y finite >= 0)\",\"properties\":{\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"}},\"required\":[\"x\",\"y\"]}," +
+			"\"by\":{\"type\":\"object\",\"description\":\"relative move in worksheet DIPs (may be negative)\",\"properties\":{\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"}},\"required\":[\"dx\",\"dy\"]}," +
+			"\"worksheet\":" + WorksheetNameSchema + """},"description":"pass at most one of index, name, content and exactly one of at, by"}"""),
 		("mathcad_evaluate_expression",
 		 "One-shot scratch worksheet: defines variables, evaluates expression, returns {ok, value, units}; scratch is discarded.",
 		 """{"type":"object","properties":{"expression":{"type":"string"},"variables":{"type":"object","description":"map of variable name to number or expression string"},"units":{"type":"string","description":"optional result units"}},"required":["expression"]}"""),
@@ -251,6 +259,11 @@ internal static class McpTools
 			"\"on_conflict\":{\"type\":\"string\",\"enum\":[\"error\",\"skip\"],\"description\":\"default error: fail with {ok:false, error, conflicts, hint} (nothing created) if a guess/find name is already defined; skip: bind only the rest (skippedBindings; warnings if post uses a skipped name)\"}," +
 			"\"post\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"expressions evaluated on the worksheet after binding; per-item {expression, ok, value?, resultText?, error?, region, usedSkippedBindings?}\"}," +
 			"\"post_insert\":{\"type\":\"boolean\",\"description\":\"default true: keep post evaluation regions; false: preview only (regions removed; items have region -1, removed:true)\"}," + AtSchemaProp, "guesses,constraints,find")),
+		("mathcad_print_preview",
+		 "Render the printed worksheet (Mathcad print layout) to <base>.pdf + <base>-N.png; returns {ok, pdf, images, pageCount}.",
+		 WsSchema("\"path\":{\"type\":\"string\",\"description\":\"output base path (/tmp/x -> Z:\\\\tmp\\\\x; .pdf/.png suffix stripped); default Z:\\\\tmp\\\\mathcad-preview-<name>\"}," +
+			"\"pages\":{\"anyOf\":[{\"type\":\"string\",\"enum\":[\"all\"]},{\"type\":\"integer\",\"minimum\":1},{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":1}}]," +
+			"\"description\":\"\\\"all\\\" (default) or 1-based page number(s) to keep as PNG; the PDF always has every page\"}")),
 		("mathcad_quit",
 		 "Close all worksheets (save default discard) then quit; never force-kills if a close failed or is pending.",
 		 """{"type":"object","properties":{"save":""" + SaveSchema + """}}"""),
@@ -306,6 +319,15 @@ internal static class McpTools
 	};
 
 	public static bool HasStructuredFailures(string name) => StructuredFailureTools.Contains(name ?? "");
+
+	/// <summary>
+	/// Worker timeout for a tool call: McpHost.ToolTimeoutMs, except mathcad_print_preview, which waits
+	/// up to McpLive.PrintPreviewWaitMs for the print job to render the PDF and PNG pages.
+	/// </summary>
+	public static int ToolTimeoutMs(string name) =>
+		string.Equals(name, "mathcad_print_preview", StringComparison.Ordinal)
+			? Math.Max(McpHost.ToolTimeoutMs, McpLive.PrintPreviewWaitMs + 30000)
+			: McpHost.ToolTimeoutMs;
 
 	/// <summary>Structured ok:false payload for a failure whose region outcome is unknown (e.g. tool timeout).</summary>
 	public static string FailureJson(string error, string tool = null)
@@ -727,6 +749,37 @@ internal static class McpTools
 			}
 			return Json(McpLive.DeleteRegion(ws, regionIndex, regionName, regionContent));
 		}
+		case "mathcad_move_region":
+		{
+			// index here is the region index, so only the worksheet name/path selects the sheet.
+			JsonObject wsArgs = new JsonObject();
+			if (args.TryGetPropertyValue("worksheet", out JsonNode wsNode) && wsNode != null)
+			{
+				wsArgs["worksheet"] = wsNode.DeepClone();
+			}
+			object ws = WorksheetAt(wsArgs);
+			int? regionIndex = null;
+			if (args.TryGetPropertyValue("index", out JsonNode regionNode) && regionNode != null)
+			{
+				regionIndex = ParseIntNode(regionNode, "index");
+			}
+			string regionName = StrArg(args, "name");
+			string regionContent = StrArg(args, "content");
+			int selectorCount = (regionIndex.HasValue ? 1 : 0) + (regionName != null ? 1 : 0) + (regionContent != null ? 1 : 0);
+			if (selectorCount > 1)
+			{
+				throw new McpToolException("pass only one of index, name or content");
+			}
+			bool hasAt = args.TryGetPropertyValue("at", out JsonNode atNode) && atNode != null;
+			bool hasBy = args.TryGetPropertyValue("by", out JsonNode byNode) && byNode != null;
+			if (hasAt == hasBy)
+			{
+				throw new McpToolException("pass exactly one of at:{x,y} or by:{dx,dy}");
+			}
+			System.Windows.Point? at = hasAt ? AtArg(args) : null;
+			System.Windows.Vector? by = hasBy ? ByArg(byNode) : null;
+			return Json(McpLive.MoveRegion(ws, regionIndex, regionName, regionContent, at, by));
+		}
 		case "mathcad_evaluate_expression":
 		{
 			string expression = RequiredStr(args, "expression");
@@ -912,6 +965,41 @@ internal static class McpTools
 			bool postInsert = BoolArg(args, "post_insert", true);
 			System.Windows.Point? at = AtArg(args);
 			return Json(McpLive.SolveBlock(ws, guessesObj, constraintsArr, findArr, bind, post, onConflict, postInsert, at));
+		}
+		case "mathcad_print_preview":
+		{
+			object ws = WorksheetAt(args);
+			string requestedBase = null;
+			if (args.TryGetPropertyValue("path", out JsonNode pathNode) && pathNode != null)
+			{
+				if (pathNode is not JsonValue pathVal || !pathVal.TryGetValue<string>(out requestedBase))
+				{
+					throw new McpToolException("path must be a string, e.g. /tmp/preview");
+				}
+			}
+			string baseWin = null;
+			if (!string.IsNullOrWhiteSpace(requestedBase))
+			{
+				baseWin = ToWinPath(requestedBase.Trim());
+				if (baseWin.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || baseWin.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+				{
+					baseWin = baseWin.Substring(0, baseWin.Length - 4);
+				}
+				bool absolute = (baseWin.Length >= 2 && baseWin[1] == ':') || baseWin.StartsWith("\\\\") || baseWin.StartsWith("\\");
+				if (!absolute)
+				{
+					throw new McpToolException("path must be a string absolute path like /tmp/preview or Z:\\tmp\\preview");
+				}
+				if (baseWin.EndsWith('\\') || baseWin.EndsWith('/') || baseWin.EndsWith(':'))
+				{
+					throw new McpToolException("path must name an output file base, e.g. /tmp/preview");
+				}
+			}
+			else
+			{
+				requestedBase = null;
+			}
+			return Json(McpLive.PrintPreview(ws, baseWin, requestedBase, PagesArg(args)));
 		}
 		case "mathcad_quit":
 			return Json(Quit(args));
@@ -1936,9 +2024,10 @@ internal static class McpTools
 		"Details: mathcad_help {tool:\"<name>\"} gives one tool's arguments and return fields. Tools (prefix mathcad_):\n" +
 		"  worksheets: workspace_create, open, open_ex, list_worksheets, active_worksheet, activate, save, save_as, close, close_all, quit, status, visible, set_title\n" +
 		"  calculation: recalculate, pause, resume, set_calculation_timeout\n" +
-		"  authoring: define, evaluate, insert_text, define_matrix, define_range, insert_raw, list_regions, delete_region\n" +
+		"  authoring: define, evaluate, insert_text, define_matrix, define_range, insert_raw, list_regions, move_region, delete_region\n" +
 		"  calculus/symbolic: insert_derivative, insert_integral, insert_sum, insert_product, insert_limit, symbolic\n" +
 		"  solving: solve_block, evaluate_expression (one-shot scratch worksheet)\n" +
+		"  print/export: print_preview (print layout as PDF + PNG pages)\n" +
 		"  input/output controls (by alias): inputs, outputs, set_value, set_string, set_sexpr, set_matrix, set_values, get_value, get_value_as,\n" +
 		"    get_input_value, get_string, get_sexpr, get_matrix, get_input_matrix, get_matrix_as\n" +
 		"  help: help";
@@ -2019,6 +2108,16 @@ internal static class McpTools
 			"deleting a definition whose name is an unknown of a remaining solve block (even one in error) also warns,",
 			"  e.g. \"solve block region 2 still exists; H is now unbound (delete it with mathcad_delete_region index 2)\" (indices after this deletion)"
 		},
+		["mathcad_move_region"] = new[]
+		{
+			"returns: {ok, index (0-based region index after the move), from {x, y}, at {x, y}, status?, error?, warnings?}",
+			"select the region like mathcad_delete_region: one of index, name, content (default: active region); same errors, hints and candidates",
+			"pass exactly one of at:{x, y} (absolute top-left) or by:{dx, dy} (relative; may be negative); coordinates are worksheet DIPs,",
+			"  the same units as the insert tools' at argument and list_regions at (96 per inch); the resulting position must be >= 0",
+			"from = position before the move; at = position read back after the move (the requested target when unreadable)",
+			"the sheet is recalculated afterwards (a timeout becomes warnings [\"calculation timed out\"]); status:\"error\" + error are added",
+			"  when the moved region is now in error (e.g. a definition moved below the regions that use it); region indices may change"
+		},
 		["mathcad_solve_block"] = new[]
 		{
 			"returns: {ok, values, value, resultText, region, bound[], unbound[], skippedBindings?, post?, warnings?}",
@@ -2033,6 +2132,16 @@ internal static class McpTools
 			"on_conflict \"skip\" binds the rest and warns when post uses a skipped name",
 			"warnings also flag a find variable solved negative from a positive guess (add a constraint such as H > 0 for a positive root)",
 			"with at the block goes at {x, y} and the bound definitions / post evaluations stack directly below it at the same x"
+		},
+		["mathcad_print_preview"] = new[]
+		{
+			"returns: {ok, pdf, images:[{page, path, width, height}], pageCount, dpi, requestedBase?, warnings?}",
+			"output is what Mathcad prints (print layout pages: page size, margins, headers/footers), rendered via Mathcad's own PDF export",
+			"writes <base>.pdf (all pages) and <base>-1.png, <base>-2.png, ... (width/height in pixels at dpi = [wine] pdf_dpi, default 150)",
+			"pdf and image paths are Windows-style (e.g. Z:\\tmp\\preview-1.png = /tmp/preview-1.png); requestedBase echoes the raw path argument",
+			"pages [1,3] keeps only those PNGs (others are deleted; the PDF still has every page); pages beyond pageCount add warnings",
+			"a PNG write failure adds warnings but keeps the PDF; fails with {ok:false, error:\"print preview failed: ...\"} when no PDF/pages are produced",
+			"the export can take a while on large sheets (waits up to 60 s for the print job)"
 		},
 		["mathcad_set_values"] = new[] { "returns: {count, timeout_seconds, results:[per-item return codes]}" },
 		["mathcad_help"] = new[] { "returns: {help, flow, defaults, errors, syntax, placement, tools:{group: [full mathcad_ names]}} (index) or {ok, tool, help} (details for one tool)" }
@@ -2203,7 +2312,11 @@ internal static class McpTools
 				}
 			}
 		}
-		bool worksheetPair = props != null && props.ContainsKey("index") && props.ContainsKey("worksheet");
+		// delete_region / move_region use index as the REGION index: list their index? and worksheet? separately
+		// (from the schema descriptions) instead of the combined worksheet-target line.
+		bool worksheetPair = props != null && props.ContainsKey("index") && props.ContainsKey("worksheet") &&
+			def.name != "mathcad_delete_region" && def.name != "mathcad_move_region" &&
+			(props["index"]?["description"]?.ToString() ?? "").IndexOf("region index", StringComparison.OrdinalIgnoreCase) < 0;
 		if (props == null || props.Count == 0)
 		{
 			lines.Add("args: none");
@@ -2242,7 +2355,8 @@ internal static class McpTools
 			int returnsAt = def.description.IndexOf("eturns", StringComparison.Ordinal);
 			lines.Add(returnsAt > 0 ? "returns: " + def.description.Substring(returnsAt + 6).Trim().TrimEnd('.') : "returns: see description");
 		}
-		if (props != null && props.ContainsKey("at"))
+		// move_region's at is a move target (no append default); its own HelpDetails explain the coordinates.
+		if (props != null && props.ContainsKey("at") && def.name != "mathcad_move_region")
 		{
 			lines.Add("placement: at:{x, y} in worksheet DIPs (96 per inch; grid 19.2 typical); x=0 left edge of the page body, y=0 top,");
 			lines.Add("  larger x = further right; omit at to append below existing regions in the left column; side by side: different x");
@@ -2558,6 +2672,59 @@ internal static class McpTools
 		return node.ToString();
 	}
 
+	/// <summary>mathcad_print_preview pages: null for all (omitted or "all"), else the set of 1-based page numbers.</summary>
+	private static HashSet<int> PagesArg(JsonObject args)
+	{
+		if (!args.TryGetPropertyValue("pages", out JsonNode node) || node == null)
+		{
+			return null;
+		}
+		HashSet<int> pages = new HashSet<int>();
+		if (node is JsonArray array)
+		{
+			foreach (JsonNode item in array)
+			{
+				if (item == null)
+				{
+					throw new McpToolException("pages must be \"all\" or 1-based page numbers");
+				}
+				pages.Add(ParseIntNode(item, "pages"));
+			}
+		}
+		else if (node is JsonValue value && value.TryGetValue<string>(out string text))
+		{
+			text = text.Trim();
+			if (text.Length == 0 || string.Equals(text, "all", StringComparison.OrdinalIgnoreCase))
+			{
+				return null;
+			}
+			foreach (string part in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+			{
+				if (!int.TryParse(part, NumberStyles.Integer, CultureInfo.InvariantCulture, out int page))
+				{
+					throw new McpToolException("pages must be \"all\" or 1-based page numbers");
+				}
+				pages.Add(page);
+			}
+		}
+		else
+		{
+			pages.Add(ParseIntNode(node, "pages"));
+		}
+		if (pages.Count == 0)
+		{
+			throw new McpToolException("pages must not be empty; omit it or pass \"all\" for every page");
+		}
+		foreach (int page in pages)
+		{
+			if (page < 1)
+			{
+				throw new McpToolException("pages are 1-based: " + page + " is not a page number");
+			}
+		}
+		return pages;
+	}
+
 	private static string RequiredStr(JsonObject args, string key)
 	{
 		return StrArg(args, key) ?? throw new McpToolException(key + " is required");
@@ -2637,6 +2804,48 @@ internal static class McpTools
 		double x = AtCoordinate(at, "x");
 		double y = AtCoordinate(at, "y");
 		return new System.Windows.Point(x, y);
+	}
+
+	private const string ByArgError = "by must be an object with numeric dx and dy";
+
+	/// <summary>Relative move by:{dx,dy} (worksheet DIPs) for mathcad_move_region; finite JSON numbers, may be negative.</summary>
+	private static System.Windows.Vector ByArg(JsonNode node)
+	{
+		if (node is not JsonObject by)
+		{
+			throw new McpToolException(ByArgError);
+		}
+		return new System.Windows.Vector(ByComponent(by, "dx"), ByComponent(by, "dy"));
+	}
+
+	private static double ByComponent(JsonObject by, string key)
+	{
+		if (!by.TryGetPropertyValue(key, out JsonNode node) || node is not JsonValue v)
+		{
+			throw new McpToolException(ByArgError);
+		}
+		double value;
+		if (v.TryGetValue<double>(out double d))
+		{
+			value = d;
+		}
+		else if (v.TryGetValue<long>(out long l))
+		{
+			value = l;
+		}
+		else if (v.TryGetValue<int>(out int i))
+		{
+			value = i;
+		}
+		else
+		{
+			throw new McpToolException(ByArgError);
+		}
+		if (!double.IsFinite(value))
+		{
+			throw new McpToolException(ByArgError);
+		}
+		return value;
 	}
 
 	private static double AtCoordinate(JsonObject at, string key)

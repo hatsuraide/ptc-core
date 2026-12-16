@@ -29,6 +29,9 @@ internal static class XpsPdfPatch
 
 	private static int _dpi = DefaultDpi;
 
+	/// <summary>Render dpi used for PDF pages (and mathcad_print_preview PNGs): [wine] pdf_dpi, clamped.</summary>
+	internal static int ConfiguredDpi => _dpi;
+
 	// Both delegates are reachable from native code written by ExportPatcher;
 	// static fields keep them rooted for the life of the process.
 	private static StartXpsPrintJobDelegate _startHook;

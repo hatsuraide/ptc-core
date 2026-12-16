@@ -922,108 +922,13 @@ internal static class McpLive
 
 	public static JsonObject DeleteRegion(object realWs, int? index, string name = null, string content = null)
 	{
-		int selectors = (index.HasValue ? 1 : 0) + (name != null ? 1 : 0) + (content != null ? 1 : 0);
-		if (selectors > 1)
-		{
-			throw new McpToolException("pass only one of index, name or content");
-		}
-		string nameKey = name?.Trim();
-		string contentKey = content?.Trim();
-		if (nameKey != null && nameKey.Length == 0)
-		{
-			throw new McpToolException("name must be a non-empty string");
-		}
-		if (contentKey != null && contentKey.Length == 0)
-		{
-			throw new McpToolException("content must be a non-empty string");
-		}
+		ValidateRegionSelector(index, name, content, out string nameKey, out string contentKey);
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			List<object> items = new List<object>();
-			if (SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) && itemsObj is IEnumerable enumerable)
-			{
-				items.AddRange(enumerable.Cast<object>());
-			}
+			List<object> items = TopLevelItems(ctx);
 			int before = items.Count;
-			object target;
-			int targetIndex;
-			if (nameKey != null || contentKey != null)
-			{
-				bool byName = nameKey != null;
-				string key = byName ? nameKey : contentKey;
-				List<int> matches = new List<int>();
-				for (int i = 0; i < items.Count; i++)
-				{
-					if (byName ? RegionDefinesName(items[i], key) : string.Equals(RegionContent(items[i])?.Trim(), key, StringComparison.Ordinal))
-					{
-						matches.Add(i);
-					}
-				}
-				string label = byName ? "name" : "content";
-				if (matches.Count == 0)
-				{
-					string hint = byName
-						? DefinedNamesHint(ctx)
-						: "content must equal the trimmed exact content shown by mathcad_list_regions (reopened sheets may re-canonicalize, e.g. 1.8E-05 -> 1.8 * 10 ^ -5)";
-					throw new McpToolException("no region matches " + label + " '" + key + "'", new JsonObject
-					{
-						["hint"] = hint
-					});
-				}
-				if (matches.Count > 1)
-				{
-					matches.Sort();
-					JsonArray candidates = new JsonArray();
-					foreach (int m in matches)
-					{
-						candidates.Add(m);
-					}
-					throw new McpToolException(label + " '" + key + "' is ambiguous: regions " + string.Join(", ", matches) + " match", new JsonObject
-					{
-						["hint"] = "use index instead (matching region indices: " + string.Join(", ", matches) + ")",
-						["candidates"] = candidates
-					});
-				}
-				targetIndex = matches[0];
-				target = items[targetIndex];
-			}
-			else if (index.HasValue)
-			{
-				targetIndex = index.Value;
-				if (targetIndex < 0 || targetIndex >= before)
-				{
-					throw new McpToolException(before == 0
-						? "worksheet has no regions"
-						: "index " + targetIndex + " is out of range (0.." + (before - 1) + ")", new JsonObject
-					{
-						["hint"] = "use mathcad_list_regions to see the current region indices"
-					});
-				}
-				target = items[targetIndex];
-			}
-			else
-			{
-				target = null;
-				if (SafeGet(ctx.ViewModel, "ActiveItem", out object active) && active != null)
-				{
-					target = active;
-				}
-				else if (SafeGet(ctx.ViewModel, "ActiveSection", out object section) && section != null &&
-					SafeGet(section, "ActiveItem", out object sectionActive) && sectionActive != null)
-				{
-					target = sectionActive;
-				}
-				if (target == null)
-				{
-					throw new McpToolException("no active region; pass index, name or content (see mathcad_list_regions)");
-				}
-				targetIndex = items.FindIndex(o => ReferenceEquals(o, target));
-				if (targetIndex < 0)
-				{
-					throw new McpToolException("the active item is not a top-level region; pass index (see mathcad_list_regions)");
-				}
-			}
+			object target = ResolveTopLevelRegion(ctx, items, index, nameKey, contentKey, out int targetIndex);
 			if (target == null)
 			{
 				throw new McpToolException("region " + targetIndex + " cannot be deleted");
@@ -1079,6 +984,209 @@ internal static class McpLive
 				}
 			}
 			return deleteResult;
+		});
+	}
+
+	/// <summary>
+	/// Shared index/name/content selector validation (delete_region, move_region): at most one selector;
+	/// name/content must be non-empty after trimming.  Outputs the trimmed keys (null when absent).
+	/// </summary>
+	private static void ValidateRegionSelector(int? index, string name, string content, out string nameKey, out string contentKey)
+	{
+		int selectors = (index.HasValue ? 1 : 0) + (name != null ? 1 : 0) + (content != null ? 1 : 0);
+		if (selectors > 1)
+		{
+			throw new McpToolException("pass only one of index, name or content");
+		}
+		nameKey = name?.Trim();
+		contentKey = content?.Trim();
+		if (nameKey != null && nameKey.Length == 0)
+		{
+			throw new McpToolException("name must be a non-empty string");
+		}
+		if (contentKey != null && contentKey.Length == 0)
+		{
+			throw new McpToolException("content must be a non-empty string");
+		}
+	}
+
+	/// <summary>Snapshot of the worksheet's top-level items (empty when unreadable).</summary>
+	private static List<object> TopLevelItems(LiveContext ctx)
+	{
+		List<object> items = new List<object>();
+		if (SafeGet(ctx.ViewModel, "WorksheetItems", out object itemsObj) && itemsObj is IEnumerable enumerable)
+		{
+			items.AddRange(enumerable.Cast<object>());
+		}
+		return items;
+	}
+
+	/// <summary>
+	/// Resolves the top-level region selected by name / content / index, or the active item when no
+	/// selector is given.  Zero or multiple matches throw structured McpToolExceptions (hint, candidates).
+	/// The returned item may be null when the WorksheetItems entry itself is null.
+	/// </summary>
+	private static object ResolveTopLevelRegion(LiveContext ctx, List<object> items, int? index, string nameKey, string contentKey, out int targetIndex)
+	{
+		int before = items.Count;
+		object target;
+		if (nameKey != null || contentKey != null)
+		{
+			bool byName = nameKey != null;
+			string key = byName ? nameKey : contentKey;
+			List<int> matches = new List<int>();
+			for (int i = 0; i < items.Count; i++)
+			{
+				if (byName ? RegionDefinesName(items[i], key) : string.Equals(RegionContent(items[i])?.Trim(), key, StringComparison.Ordinal))
+				{
+					matches.Add(i);
+				}
+			}
+			string label = byName ? "name" : "content";
+			if (matches.Count == 0)
+			{
+				string hint = byName
+					? DefinedNamesHint(ctx)
+					: "content must equal the trimmed exact content shown by mathcad_list_regions (reopened sheets may re-canonicalize, e.g. 1.8E-05 -> 1.8 * 10 ^ -5)";
+				throw new McpToolException("no region matches " + label + " '" + key + "'", new JsonObject
+				{
+					["hint"] = hint
+				});
+			}
+			if (matches.Count > 1)
+			{
+				matches.Sort();
+				JsonArray candidates = new JsonArray();
+				foreach (int m in matches)
+				{
+					candidates.Add(m);
+				}
+				throw new McpToolException(label + " '" + key + "' is ambiguous: regions " + string.Join(", ", matches) + " match", new JsonObject
+				{
+					["hint"] = "use index instead (matching region indices: " + string.Join(", ", matches) + ")",
+					["candidates"] = candidates
+				});
+			}
+			targetIndex = matches[0];
+			target = items[targetIndex];
+		}
+		else if (index.HasValue)
+		{
+			targetIndex = index.Value;
+			if (targetIndex < 0 || targetIndex >= before)
+			{
+				throw new McpToolException(before == 0
+					? "worksheet has no regions"
+					: "index " + targetIndex + " is out of range (0.." + (before - 1) + ")", new JsonObject
+				{
+					["hint"] = "use mathcad_list_regions to see the current region indices"
+				});
+			}
+			target = items[targetIndex];
+		}
+		else
+		{
+			object active = null;
+			if (SafeGet(ctx.ViewModel, "ActiveItem", out object vmActive) && vmActive != null)
+			{
+				active = vmActive;
+			}
+			else if (SafeGet(ctx.ViewModel, "ActiveSection", out object section) && section != null &&
+				SafeGet(section, "ActiveItem", out object sectionActive) && sectionActive != null)
+			{
+				active = sectionActive;
+			}
+			if (active == null)
+			{
+				throw new McpToolException("no active region; pass index, name or content (see mathcad_list_regions)");
+			}
+			targetIndex = items.FindIndex(o => ReferenceEquals(o, active));
+			if (targetIndex < 0)
+			{
+				throw new McpToolException("the active item is not a top-level region; pass index (see mathcad_list_regions)");
+			}
+			target = active;
+		}
+		return target;
+	}
+
+	// ------------------------------------------------------------------ mathcad_move_region
+
+	/// <summary>
+	/// Moves one top-level region (selected like DeleteRegion) to at (absolute top-left, worksheet DIPs)
+	/// or by (relative offset in DIPs).  Exactly one of at / by must be given.
+	/// </summary>
+	public static JsonObject MoveRegion(object realWs, int? index, string name, string content, Point? at, Vector? by)
+	{
+		ValidateRegionSelector(index, name, content, out string nameKey, out string contentKey);
+		if (at.HasValue == by.HasValue)
+		{
+			throw new McpToolException("pass exactly one of at:{x,y} or by:{dx,dy}");
+		}
+		return OnUi(() =>
+		{
+			LiveContext ctx = ResolveLive(realWs);
+			EnsureContentActive(ctx.ViewModel);
+			List<object> items = TopLevelItems(ctx);
+			object target = ResolveTopLevelRegion(ctx, items, index, nameKey, contentKey, out int targetIndex);
+			if (target == null)
+			{
+				throw new McpToolException("region " + targetIndex + " cannot be moved");
+			}
+			if (!TryGetItemLocation(ctx.ViewModel, target, out Point origin))
+			{
+				throw new McpToolException("cannot read the location of region " + targetIndex);
+			}
+			Point point = at ?? new Point(origin.X + by.Value.X, origin.Y + by.Value.Y);
+			if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) || point.X < 0 || point.Y < 0)
+			{
+				throw new McpToolException("resulting position must be >= 0");
+			}
+			McpReflect.Invoke(ctx.ViewModel, "MoveItem", target, point);
+			string calcWarning = null;
+			try
+			{
+				RecalculateAndWait(ctx);
+			}
+			catch (McpToolException ex)
+			{
+				calcWarning = ex.Message;
+			}
+			Point final = TryGetItemLocation(ctx.ViewModel, target, out Point readFinal) ? readFinal : point;
+			int finalIndex = IndexOfItem(ctx.ViewModel, target);
+			JsonObject result = new JsonObject
+			{
+				["ok"] = true,
+				["index"] = finalIndex >= 0 ? finalIndex : targetIndex,
+				["from"] = new JsonObject
+				{
+					["x"] = origin.X,
+					["y"] = origin.Y
+				},
+				["at"] = new JsonObject
+				{
+					["x"] = final.X,
+					["y"] = final.Y
+				}
+			};
+			string error = "";
+			try
+			{
+				error = ReadError(target) ?? "";
+			}
+			catch (Exception)
+			{
+			}
+			if (error.Length > 0)
+			{
+				result["status"] = "error";
+				result["error"] = error;
+			}
+			if (calcWarning != null)
+			{
+				result["warnings"] = new JsonArray(JsonValue.Create(calcWarning));
+			}
+			return result;
 		});
 	}
 
@@ -1989,6 +2097,200 @@ internal static class McpLive
 			}
 		}
 		throw new McpToolException("variable '" + name + "' must be a number or expression string");
+	}
+
+	// ------------------------------------------------------------------ mathcad_print_preview
+
+	/// <summary>How long PrintPreview waits for the print job to finish writing PDF + PNG pages.</summary>
+	public const int PrintPreviewWaitMs = 60000;
+
+	/// <summary>
+	/// Exports the worksheet through Mathcad's own PDF export (SaveAsPdf_ForApiOnly, which under Wine
+	/// goes through the XpsPrint hook) while a PNG page capture is armed, so the result is exactly the
+	/// printed layout: &lt;base&gt;.pdf plus &lt;base&gt;-N.png per page.  <paramref name="baseWin"/> is a
+	/// Windows path without extension (null: Z:\tmp\mathcad-preview-&lt;worksheet name&gt;);
+	/// <paramref name="pages"/> (1-based, null = all) limits which PNGs are kept and returned.
+	/// </summary>
+	public static JsonObject PrintPreview(object realWs, string baseWin, string requestedBase, ISet<int> pages)
+	{
+		if (string.IsNullOrEmpty(baseWin))
+		{
+			string directory = System.IO.Directory.Exists("Z:\\tmp")
+				? "Z:\\tmp"
+				: System.IO.Path.GetTempPath().TrimEnd('\\', '/');
+			baseWin = directory + "\\mathcad-preview-" + SanitizePreviewName(WorksheetNameOf(realWs));
+		}
+		string pdfPath = baseWin + ".pdf";
+
+		string failure = null;
+		bool saved = false;
+		global::Ptc.Wine.XpsPreviewCapture.Result capture;
+		try
+		{
+			failure = OnUi(() =>
+			{
+				LiveContext ctx = ResolveLive(realWs);
+				try
+				{
+					if (System.IO.File.Exists(pdfPath))
+					{
+						System.IO.File.Delete(pdfPath);
+					}
+				}
+				catch (Exception)
+				{
+				}
+				global::Ptc.Wine.XpsPreviewCapture.Begin(baseWin);
+				try
+				{
+					object result = McpReflect.Invoke(ctx.Document, "SaveAsPdf_ForApiOnly", pdfPath);
+					if (result is bool ok && !ok)
+					{
+						return "SaveAsPdf_ForApiOnly returned false";
+					}
+				}
+				catch (Exception ex)
+				{
+					Exception inner = ex is TargetInvocationException tie && tie.InnerException != null ? tie.InnerException : ex;
+					return inner is McpToolException ? inner.Message : inner.GetType().Name + ": " + inner.Message;
+				}
+				return null;
+			});
+			saved = failure == null;
+		}
+		finally
+		{
+			// The export may return before the print job has converted the XPS; wait (off the UI
+			// thread) for the capture to complete, but not after a failed export.
+			if (saved)
+			{
+				global::Ptc.Wine.XpsPreviewCapture.WaitForCompletion(PrintPreviewWaitMs);
+			}
+			capture = global::Ptc.Wine.XpsPreviewCapture.End();
+		}
+
+		if (failure != null)
+		{
+			throw new McpToolException("print preview failed: " + failure);
+		}
+		if (!System.IO.File.Exists(pdfPath))
+		{
+			throw new McpToolException("print preview failed: no pdf was written to " + pdfPath +
+				(capture != null && !string.IsNullOrEmpty(capture.Error) ? " (" + capture.Error + ")" : ""));
+		}
+		if (capture == null || !capture.Claimed)
+		{
+			throw new McpToolException("print preview failed: the PDF export did not go through the XpsPrint hook, so no page images were captured");
+		}
+		if (!capture.Completed)
+		{
+			throw new McpToolException("print preview failed: timed out after " + (PrintPreviewWaitMs / 1000) + "s waiting for the page images");
+		}
+		if (capture.Images.Count == 0)
+		{
+			throw new McpToolException("print preview failed: " + (string.IsNullOrEmpty(capture.Error) ? "no pages were rendered" : capture.Error));
+		}
+
+		JsonArray images = new JsonArray();
+		JsonArray warnings = new JsonArray();
+		string prefix = baseWin + "-";
+		for (int i = 0; i < capture.Images.Count; i++)
+		{
+			(string path, int width, int height) = capture.Images[i];
+			int page = i + 1;
+			if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) &&
+				int.TryParse(path.Substring(prefix.Length, path.Length - prefix.Length - 4), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+			{
+				page = parsed;
+			}
+			if (pages != null && !pages.Contains(page))
+			{
+				try
+				{
+					System.IO.File.Delete(path);
+				}
+				catch (Exception)
+				{
+				}
+				continue;
+			}
+			images.Add(new JsonObject
+			{
+				["page"] = page,
+				["path"] = path,
+				["width"] = width,
+				["height"] = height
+			});
+		}
+		if (pages != null)
+		{
+			foreach (int requested in pages.OrderBy(p => p))
+			{
+				if (requested < 1 || requested > capture.PageCount)
+				{
+					warnings.Add(JsonValue.Create("page " + requested + " is not in the printout (pageCount " + capture.PageCount + ")"));
+				}
+			}
+		}
+		if (!string.IsNullOrEmpty(capture.Error))
+		{
+			warnings.Add(JsonValue.Create(capture.Error));
+		}
+
+		JsonObject payload = new JsonObject
+		{
+			["ok"] = true,
+			["pdf"] = pdfPath,
+			["images"] = images,
+			["pageCount"] = capture.PageCount,
+			["dpi"] = capture.Dpi > 0 ? capture.Dpi : global::Ptc.Wine.XpsPdfPatch.ConfiguredDpi
+		};
+		if (!string.IsNullOrEmpty(requestedBase))
+		{
+			payload["requestedBase"] = requestedBase;
+		}
+		if (warnings.Count > 0)
+		{
+			payload["warnings"] = warnings;
+		}
+		return payload;
+	}
+
+	private static string WorksheetNameOf(object realWs)
+	{
+		try
+		{
+			return McpReflect.GetProperty(realWs, "Name")?.ToString() ?? "";
+		}
+		catch (Exception)
+		{
+			return "";
+		}
+	}
+
+	/// <summary>Worksheet name without extension, reduced to letters, digits, _ and -.</summary>
+	private static string SanitizePreviewName(string name)
+	{
+		name = name ?? "";
+		int dot = name.LastIndexOf('.');
+		if (dot > 0)
+		{
+			name = name.Substring(0, dot);
+		}
+		StringBuilder sb = new StringBuilder(name.Length);
+		foreach (char c in name)
+		{
+			if (char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-')
+			{
+				sb.Append(c);
+			}
+			else if (sb.Length > 0 && sb[sb.Length - 1] != '_')
+			{
+				sb.Append('_');
+			}
+		}
+		string result = sb.ToString().Trim('_');
+		return result.Length > 0 ? result : "worksheet";
 	}
 
 	// ------------------------------------------------------------------ mathcad_define_matrix / mathcad_define_range

@@ -414,9 +414,13 @@ further right). Omitting `at` appends below the existing regions in the left col
 different x values lay regions side by side (e.g. x≈19 left, x≈400 right — see
 `layout.pageBodyWidth`). `mathcad_solve_block` with `at` stacks its bound definitions and
 post evaluations directly below the block at the same x. `mathcad_list_regions` reports
-each region's `at:{x,y}` plus the top-level `layout` (page body size, grid cell).
-Mathcad evaluates top-to-bottom (left-to-right within a row), so a region must sit at a
-lower y than the definitions it uses. `mathcad_move_region {index?|name?|content?, at?|by?}`
+each region's `at:{x,y}` and `size:{width,height}` plus the top-level `layout` (page body size,
+grid cell). An explicit `at` that lands inside an existing region is rejected with a clear error
+naming the overlapped region (inserts and `move_region`); insertions that make Mathcad auto-move
+other regions report `shifted` entries and a warning. `mathcad_insert_text` styles
+`block`/`paragraph` are full-width flow regions and reject `at` (use the default `textbox` for
+free placement at `at`). Mathcad evaluates top-to-bottom (left-to-right within a row), so a
+region must sit at a lower y than the definitions it uses. `mathcad_move_region {index?|name?|content?, at?|by?}`
 repositions an existing top-level region (absolute `at:{x,y}` or relative `by:{dx,dy}`),
 recalculates and returns `{ok, index, from, at, status?, error?}`.
 

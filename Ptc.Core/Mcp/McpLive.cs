@@ -373,13 +373,182 @@ internal static class McpLive
 		return 28.0;
 	}
 
+	/// <summary>Rendered width of an item in DIPs; 0 when unreadable.</summary>
+	private static double GetItemWidth(object item)
+	{
+		if (item is FrameworkElement element)
+		{
+			if (double.IsFinite(element.ActualWidth) && element.ActualWidth > 0)
+			{
+				return element.ActualWidth;
+			}
+			if (double.IsFinite(element.DesiredSize.Width) && element.DesiredSize.Width > 0)
+			{
+				return element.DesiredSize.Width;
+			}
+			if (double.IsFinite(element.Width) && element.Width > 0)
+			{
+				return element.Width;
+			}
+		}
+		return 0.0;
+	}
+
 	/// <summary>
 	/// Insertion point for a new top-level region: the caller's explicit at (worksheet DIPs) verbatim,
-	/// otherwise the default left-column append point below the existing regions.
+	/// otherwise the default left-column append point below the existing regions.  An explicit at that
+	/// falls inside an existing region is rejected (validateAt false skips the check, for internal stacking).
 	/// </summary>
-	private static Point ChooseInsertionPoint(object viewModel, Point? at)
+	private static Point ChooseInsertionPoint(object viewModel, Point? at, bool validateAt = true)
 	{
+		if (at.HasValue && validateAt)
+		{
+			ValidateFreePoint(viewModel, at.Value, null, "at");
+		}
 		return at ?? NextInsertionPoint(viewModel);
+	}
+
+	/// <summary>
+	/// Throws when point lies inside the bounds [x, x+width) x [y, y+height) of an existing top-level
+	/// region (excludeItem is skipped; regions with an unreadable location or size are ignored).
+	/// </summary>
+	private static void ValidateFreePoint(object viewModel, Point point, object excludeItem, string targetWord)
+	{
+		if (!SafeGet(viewModel, "WorksheetItems", out object itemsObj) || itemsObj is not IEnumerable items)
+		{
+			return;
+		}
+		int index = -1;
+		foreach (object item in items)
+		{
+			index++;
+			if (item == null || ReferenceEquals(item, excludeItem))
+			{
+				continue;
+			}
+			if (!TryGetItemLocation(viewModel, item, out Point location))
+			{
+				continue;
+			}
+			double width = GetItemWidth(item);
+			double height = GetItemHeight(item);
+			if (!(width > 0 && height > 0))
+			{
+				continue;
+			}
+			if (point.X >= location.X && point.X < location.X + width && point.Y >= location.Y && point.Y < location.Y + height)
+			{
+				throw new McpToolException(
+					targetWord + " position (" + FormatCoord(point.X) + ", " + FormatCoord(point.Y) + ") overlaps region " + index +
+					" (" + RegionSnippet(item) + ")",
+					new JsonObject
+					{
+						["hint"] = "pick a free position (see mathcad_list_regions at/size/layout) or omit at to append below"
+					});
+			}
+		}
+	}
+
+	private static string FormatCoord(double value)
+	{
+		return value.ToString("0.##", CultureInfo.InvariantCulture);
+	}
+
+	/// <summary>Short (~30 chars) description of a region for error messages: rendered content, else type name.</summary>
+	private static string RegionSnippet(object item)
+	{
+		string text = null;
+		try
+		{
+			text = RegionContent(item);
+		}
+		catch (Exception)
+		{
+		}
+		text = (text ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+		if (text.Length == 0)
+		{
+			string typeName = item?.GetType().Name ?? "region";
+			text = typeName.EndsWith("Control", StringComparison.Ordinal) && typeName.Length > 7
+				? typeName.Substring(0, typeName.Length - 7)
+				: typeName;
+		}
+		return text.Length > 30 ? text.Substring(0, 27) + "..." : text;
+	}
+
+	/// <summary>Locations of the current top-level items (unreadable locations are skipped), for ReportShifts.</summary>
+	private static List<(object item, Point location)> SnapshotLocations(object viewModel)
+	{
+		List<(object item, Point location)> snapshot = new List<(object item, Point location)>();
+		try
+		{
+			if (SafeGet(viewModel, "WorksheetItems", out object itemsObj) && itemsObj is IEnumerable items)
+			{
+				foreach (object item in items)
+				{
+					if (item != null && TryGetItemLocation(viewModel, item, out Point location))
+					{
+						snapshot.Add((item, location));
+					}
+				}
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return snapshot;
+	}
+
+	/// <summary>
+	/// Adds shifted [{index, from, to}] + a warning to result for snapshot items (still on the sheet)
+	/// whose location moved by more than 0.5 DIP.  Nothing is added when no region moved.
+	/// </summary>
+	private static void ReportShifts(object viewModel, List<(object item, Point location)> before, JsonObject result)
+	{
+		if (before == null || before.Count == 0 || result == null)
+		{
+			return;
+		}
+		try
+		{
+			JsonArray shifted = new JsonArray();
+			foreach ((object item, Point from) in before)
+			{
+				int current = IndexOfItem(viewModel, item);
+				if (current < 0 || !TryGetItemLocation(viewModel, item, out Point to))
+				{
+					continue;
+				}
+				if (Math.Abs(to.X - from.X) <= 0.5 && Math.Abs(to.Y - from.Y) <= 0.5)
+				{
+					continue;
+				}
+				shifted.Add(new JsonObject
+				{
+					["index"] = current,
+					["from"] = new JsonObject
+					{
+						["x"] = from.X,
+						["y"] = from.Y
+					},
+					["to"] = new JsonObject
+					{
+						["x"] = to.X,
+						["y"] = to.Y
+					}
+				});
+			}
+			if (shifted.Count == 0)
+			{
+				return;
+			}
+			int count = shifted.Count;
+			result["shifted"] = shifted;
+			AppendWarnings(result, new JsonArray(JsonValue.Create("inserting shifted " + count + " existing region(s); see shifted")));
+		}
+		catch (Exception)
+		{
+		}
 	}
 
 	/// <summary>Reads an item's worksheet location; false when Mathcad cannot report it.</summary>
@@ -432,10 +601,10 @@ internal static class McpLive
 		cursor.Next = new Point(cursor.Next.X, Math.Max(cursor.Next.Y, top + height + gridStep));
 	}
 
-	private static object InsertMathRegion(LiveContext ctx, string sexpr, string scalingSexpr, Point? at = null)
+	private static object InsertMathRegion(LiveContext ctx, string sexpr, string scalingSexpr, Point? at = null, bool validateAt = true)
 	{
 		EnsureContentActive(ctx.ViewModel);
-		Point point = ChooseInsertionPoint(ctx.ViewModel, at);
+		Point point = ChooseInsertionPoint(ctx.ViewModel, at, validateAt);
 		McpReflect.SetProperty(ctx.ViewModel, "InsertionPoint", point);
 		object item = McpReflect.Invoke(ctx.ViewModel, "CreateNewEquation", sexpr);
 		if (item == null)
@@ -521,6 +690,7 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
+			List<(object item, Point location)> before = SnapshotLocations(ctx.ViewModel);
 			object item = InsertMathRegion(ctx, sexpr, null, at);
 			RecalculateAndWait(ctx);
 			int index = IndexOfItem(ctx.ViewModel, item);
@@ -536,6 +706,7 @@ internal static class McpLive
 				result["error"] = error;
 				result["ok"] = false;
 			}
+			ReportShifts(ctx.ViewModel, before, result);
 			return result;
 		});
 	}
@@ -547,7 +718,10 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return EvaluateCore(ctx, expression, sexpr, unitSexpr, at);
+			List<(object item, Point location)> before = SnapshotLocations(ctx.ViewModel);
+			JsonObject result = EvaluateCore(ctx, expression, sexpr, unitSexpr, at);
+			ReportShifts(ctx.ViewModel, before, result);
+			return result;
 		});
 	}
 
@@ -556,9 +730,10 @@ internal static class McpLive
 		return EvaluateCore(ctx, expression, sexpr, unitSexpr, out object _, at);
 	}
 
-	private static JsonObject EvaluateCore(LiveContext ctx, string expression, string sexpr, string unitSexpr, out object item, Point? at = null)
+	private static JsonObject EvaluateCore(LiveContext ctx, string expression, string sexpr, string unitSexpr, out object item, Point? at = null,
+		bool validateAt = true)
 	{
-		item = InsertMathRegion(ctx, sexpr, unitSexpr, at);
+		item = InsertMathRegion(ctx, sexpr, unitSexpr, at, validateAt);
 		JsonObject recalcFailure = RecalculateOrRollBack(ctx, item);
 		if (recalcFailure != null)
 		{
@@ -887,34 +1062,53 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
+			bool isBlock = mode == "block" || mode == "paragraph";
+			if (!isBlock && mode != "textbox" && mode != "text")
+			{
+				throw new McpToolException("style must be textbox, block or paragraph");
+			}
+			if (isBlock && at.HasValue)
+			{
+				throw new McpToolException("style block/paragraph is a full-width flow region and does not accept at; omit at or use style textbox");
+			}
 			EnsureContentActive(ctx.ViewModel);
+			List<(object item, Point location)> before = SnapshotLocations(ctx.ViewModel);
 			Point point = ChooseInsertionPoint(ctx.ViewModel, at);
 			McpReflect.SetProperty(ctx.ViewModel, "InsertionPoint", point);
 			object item;
-			if (mode == "block" || mode == "paragraph")
+			try
 			{
-				item = McpReflect.Invoke(ctx.ViewModel, "CreateTextBlockControl", text ?? "");
+				item = isBlock
+					? McpReflect.Invoke(ctx.ViewModel, "CreateTextBlockControl", text ?? "")
+					: McpReflect.Invoke(ctx.ViewModel, "CreateTextboxControl", text ?? "");
 			}
-			else if (mode == "textbox" || mode == "text")
+			catch (Exception ex) when (ex is not McpToolException)
 			{
-				item = McpReflect.Invoke(ctx.ViewModel, "CreateTextboxControl", text ?? "");
-			}
-			else
-			{
-				throw new McpToolException("style must be textbox, block or paragraph");
+				throw new McpToolException("Mathcad could not create the text region at (" + FormatCoord(point.X) + ", " + FormatCoord(point.Y) +
+					"); the position may overlap another region");
 			}
 			if (item == null)
 			{
 				throw new McpToolException("Mathcad did not create a text region");
 			}
 			int index = IndexOfItem(ctx.ViewModel, item);
-			return new JsonObject
+			JsonObject result = new JsonObject
 			{
 				["ok"] = true,
 				["region"] = index,
 				["style"] = mode,
 				["text"] = text ?? ""
 			};
+			if (TryGetItemLocation(ctx.ViewModel, item, out Point actual))
+			{
+				result["at"] = new JsonObject
+				{
+					["x"] = actual.X,
+					["y"] = actual.Y
+				};
+			}
+			ReportShifts(ctx.ViewModel, before, result);
+			return result;
 		});
 	}
 
@@ -1142,6 +1336,7 @@ internal static class McpLive
 			{
 				throw new McpToolException("resulting position must be >= 0");
 			}
+			ValidateFreePoint(ctx.ViewModel, point, target, "target");
 			McpReflect.Invoke(ctx.ViewModel, "MoveItem", target, point);
 			string calcWarning = null;
 			try
@@ -1443,6 +1638,14 @@ internal static class McpLive
 						{
 							["x"] = regionLocation.X,
 							["y"] = regionLocation.Y
+						};
+					}
+					if (item != null)
+					{
+						region["size"] = new JsonObject
+						{
+							["width"] = GetItemWidth(item),
+							["height"] = GetItemHeight(item)
 						};
 					}
 					regions.Add(region);
@@ -2303,6 +2506,7 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
+			List<(object item, Point location)> before = SnapshotLocations(ctx.ViewModel);
 			object item = InsertMathRegion(ctx, sexpr, null, at);
 			RecalculateAndWait(ctx);
 			int index = IndexOfItem(ctx.ViewModel, item);
@@ -2320,6 +2524,7 @@ internal static class McpLive
 				result["error"] = error;
 				result["ok"] = false;
 			}
+			ReportShifts(ctx.ViewModel, before, result);
 			return result;
 		});
 	}
@@ -2330,6 +2535,7 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
+			List<(object item, Point location)> before = SnapshotLocations(ctx.ViewModel);
 			object item = InsertMathRegion(ctx, sexpr, null, at);
 			RecalculateAndWait(ctx);
 			int index = IndexOfItem(ctx.ViewModel, item);
@@ -2345,11 +2551,21 @@ internal static class McpLive
 				result["error"] = error;
 				result["ok"] = false;
 			}
+			ReportShifts(ctx.ViewModel, before, result);
 			return result;
 		});
 	}
 
 	// ------------------------------------------------------------------ calculus / summation / limit / symbolic
+
+	/// <summary>Runs a top-level insertion and adds shifted / warnings for pre-existing regions it moved.</summary>
+	private static JsonObject WithShiftReport(LiveContext ctx, Func<JsonObject> insert)
+	{
+		List<(object item, Point location)> before = SnapshotLocations(ctx.ViewModel);
+		JsonObject result = insert();
+		ReportShifts(ctx.ViewModel, before, result);
+		return result;
+	}
 
 	private static JsonObject InsertEvaluationRegion(LiveContext ctx, string sexpr, bool includeContent = false,
 		string hintExpression = null, IEnumerable<string> localNames = null, string derivativeVariable = null, Point? at = null)
@@ -2380,7 +2596,7 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertEvaluationRegion(ctx, sexpr, hintExpression: expression, derivativeVariable: variable, at: at);
+			return WithShiftReport(ctx, () => InsertEvaluationRegion(ctx, sexpr, hintExpression: expression, derivativeVariable: variable, at: at));
 		});
 	}
 
@@ -2393,9 +2609,9 @@ internal static class McpLive
 			LiveContext ctx = ResolveLive(realWs);
 			string[] local = { (variable ?? "").Trim() };
 			string hintText = JoinHintExpressions(expression, lower, upper);
-			return indefinite
+			return WithShiftReport(ctx, () => indefinite
 				? InsertSymbolicRegion(ctx, sexpr, hintText, local, at)
-				: InsertEvaluationRegion(ctx, sexpr, hintExpression: hintText, localNames: local, at: at);
+				: InsertEvaluationRegion(ctx, sexpr, hintExpression: hintText, localNames: local, at: at));
 		});
 	}
 
@@ -2405,8 +2621,8 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertEvaluationRegion(ctx, sexpr, hintExpression: JoinHintExpressions(expression, lower, upper),
-				localNames: new[] { (variable ?? "").Trim() }, at: at);
+			return WithShiftReport(ctx, () => InsertEvaluationRegion(ctx, sexpr, hintExpression: JoinHintExpressions(expression, lower, upper),
+				localNames: new[] { (variable ?? "").Trim() }, at: at));
 		});
 	}
 
@@ -2485,7 +2701,7 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			return InsertSymbolicRegion(ctx, sexpr, JoinHintExpressions(expression, approach), new[] { (variable ?? "").Trim() }, at);
+			return WithShiftReport(ctx, () => InsertSymbolicRegion(ctx, sexpr, JoinHintExpressions(expression, approach), new[] { (variable ?? "").Trim() }, at));
 		});
 	}
 
@@ -2495,8 +2711,10 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
+			List<(object item, Point location)> before = SnapshotLocations(ctx.ViewModel);
 			JsonObject result = InsertSymbolicRegion(ctx, sexpr, expression, null, at);
 			AddSubstitutedNames(ctx, result, expression);
+			ReportShifts(ctx.ViewModel, before, result);
 			return result;
 		});
 	}
@@ -2540,38 +2758,43 @@ internal static class McpLive
 		return OnUi(() =>
 		{
 			LiveContext ctx = ResolveLive(realWs);
-			object item = InsertMathRegion(ctx, trimmed, null, at);
-			RecalculateAndWait(ctx);
-			string readBack = ReadBack(item);
-			string rawError = ReadError(item);
-			bool introducedPlaceholder = !trimmed.Contains("@PLACEHOLDER", StringComparison.Ordinal) &&
-				readBack.Contains("@PLACEHOLDER", StringComparison.Ordinal) &&
-				!readBack.StartsWith("(@SYM_EVAL", StringComparison.Ordinal);
-			if (rawError.Length > 0 || introducedPlaceholder)
-			{
-				RemoveItem(ctx, item);
-				string reason = rawError.Length > 0 ? rawError : "incomplete or malformed s-expression";
-				throw new McpToolException("Mathcad rejected the raw s-expression: " + reason);
-			}
-			int index = IndexOfItem(ctx.ViewModel, item);
-			string head = SExprHead(readBack);
-			bool isEvaluation = head == "=";
-			JsonObject result = new JsonObject
-			{
-				["region"] = index,
-				["sexpr"] = readBack,
-				["content"] = MathExpr.RenderSExpr(readBack)
-			};
-			if (head == "@SYM_EVAL")
-			{
-				FillSymbolicResult(result, readBack, rawError);
-				return result;
-			}
-			AddEquationResult(result, item, requireValue: isEvaluation, includeUnitsAlways: isEvaluation);
-			bool hasError = result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null && !string.IsNullOrEmpty(errNode.ToString());
-			result["ok"] = !hasError;
-			return result;
+			return WithShiftReport(ctx, () => InsertRawCore(ctx, trimmed, at));
 		});
+	}
+
+	private static JsonObject InsertRawCore(LiveContext ctx, string trimmed, Point? at)
+	{
+		object item = InsertMathRegion(ctx, trimmed, null, at);
+		RecalculateAndWait(ctx);
+		string readBack = ReadBack(item);
+		string rawError = ReadError(item);
+		bool introducedPlaceholder = !trimmed.Contains("@PLACEHOLDER", StringComparison.Ordinal) &&
+			readBack.Contains("@PLACEHOLDER", StringComparison.Ordinal) &&
+			!readBack.StartsWith("(@SYM_EVAL", StringComparison.Ordinal);
+		if (rawError.Length > 0 || introducedPlaceholder)
+		{
+			RemoveItem(ctx, item);
+			string reason = rawError.Length > 0 ? rawError : "incomplete or malformed s-expression";
+			throw new McpToolException("Mathcad rejected the raw s-expression: " + reason);
+		}
+		int index = IndexOfItem(ctx.ViewModel, item);
+		string head = SExprHead(readBack);
+		bool isEvaluation = head == "=";
+		JsonObject result = new JsonObject
+		{
+			["region"] = index,
+			["sexpr"] = readBack,
+			["content"] = MathExpr.RenderSExpr(readBack)
+		};
+		if (head == "@SYM_EVAL")
+		{
+			FillSymbolicResult(result, readBack, rawError);
+			return result;
+		}
+		AddEquationResult(result, item, requireValue: isEvaluation, includeUnitsAlways: isEvaluation);
+		bool hasError = result.TryGetPropertyValue("error", out JsonNode errNode) && errNode != null && !string.IsNullOrEmpty(errNode.ToString());
+		result["ok"] = !hasError;
+		return result;
 	}
 
 	// ------------------------------------------------------------------ mathcad_solve_block
@@ -2659,6 +2882,8 @@ internal static class McpLive
 					});
 			}
 			EnsureContentActive(ctx.ViewModel);
+			// Regions present before the block; shifts are reported only for these (not for regions this call creates).
+			List<(object item, Point location)> before = SnapshotLocations(ctx.ViewModel);
 			Point point = ChooseInsertionPoint(ctx.ViewModel, at);
 			McpReflect.SetProperty(ctx.ViewModel, "InsertionPoint", point);
 			object sb = McpReflect.Invoke(ctx.ViewModel, "CreateSolveBlockControl");
@@ -2772,6 +2997,7 @@ internal static class McpLive
 				}
 				result["unbound"] = unbound;
 				AppendWarnings(result, signWarnings);
+				ReportShifts(ctx.ViewModel, before, result);
 				return result;
 			}
 			JsonObject skipped = BindSolveResults(ctx, solved, bound, cursor);
@@ -2818,6 +3044,7 @@ internal static class McpLive
 				}
 			}
 			AppendWarnings(result, signWarnings);
+			ReportShifts(ctx.ViewModel, before, result);
 			return result;
 		});
 	}
@@ -2970,7 +3197,8 @@ internal static class McpLive
 			try
 			{
 				string valueText = kv.Value.ToString("R", CultureInfo.InvariantCulture);
-				object item = InsertMathRegion(ctx, MathExpr.ToDefinitionSExpression(kv.Key, valueText, null), null, cursor?.Next);
+				// Stacked cursor points below the block are internal placement: not subject to the at overlap check.
+				object item = InsertMathRegion(ctx, MathExpr.ToDefinitionSExpression(kv.Key, valueText, null), null, cursor?.Next, validateAt: false);
 				AdvanceCursor(ctx, cursor, item);
 				inserted.Add((kv.Key, kv.Value, item));
 				defined.Add(kv.Key);
@@ -3031,7 +3259,7 @@ internal static class McpLive
 			try
 			{
 				string sexpr = MathExpr.ToEvaluationSExpression(expression, null);
-				JsonObject evaluated = EvaluateCore(ctx, expression, sexpr, "", out evalItem, cursor?.Next);
+				JsonObject evaluated = EvaluateCore(ctx, expression, sexpr, "", out evalItem, cursor?.Next, validateAt: false);
 				bool ok = !HasError(evaluated);
 				entry["ok"] = ok;
 				if (ok && evaluated.TryGetPropertyValue("value", out JsonNode valueNode) && valueNode != null)

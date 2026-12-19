@@ -203,10 +203,10 @@ internal static class McpTools
 		 "Insert a live evaluation region, recalculate and return {ok, value, units, error?} from the evaluated expression.",
 		 WsSchema("\"expression\":{\"type\":\"string\"},\"units\":{\"type\":\"string\",\"description\":\"optional result units\"}," + AtSchemaProp, "expression")),
 		("mathcad_insert_text",
-		 "Insert a live text region (style textbox default, or block/paragraph); returns {ok, region, text}.",
+		 "Insert a text region (textbox default; block/paragraph: full-width, no at); returns {ok, region, text, at?, shifted?}.",
 		 WsSchema("\"text\":{\"type\":\"string\"},\"style\":{\"type\":\"string\",\"enum\":[\"textbox\",\"block\",\"paragraph\"]}," + AtSchemaProp, "text")),
 		("mathcad_list_regions",
-		 "List regions (type, content, value, status, stale?, at {x,y}) + page layout; solve blocks add guesses/values/bound.",
+		 "List regions (type, content, value, status, stale?, at, size) + page layout; solve blocks add guesses/values/bound.",
 		 WsSchema()),
 		("mathcad_delete_region",
 		 "Delete one region by index, name or exact content; returns {ok, deleted (0-based region index), count, warnings?}.",
@@ -2039,9 +2039,16 @@ internal static class McpTools
 		"further right; omit at to append below the existing regions in the left column. Place regions side by side with different x " +
 		"(e.g. x~19 left column, x~400 right column; see layout.pageBodyWidth from mathcad_list_regions). Mathcad evaluates " +
 		"top-to-bottom (left-to-right within a row): place a region at a y below the definitions it uses, or it sees them as undefined/units. " +
-		"mathcad_list_regions reports each region's at:{x,y} and the page layout.";
+		"mathcad_list_regions reports each region's at:{x,y}, size:{width,height} and the page layout; plan free space from them. " +
+		"An at inside an existing region is rejected with an error naming that region; regions Mathcad moves to make room " +
+		"are reported in shifted [{index, from, to}] (+ warnings).";
 
 	private const string EvalFailure ="on failure: {ok:false, error, value:null, units, hint?, region:-1, rolledBack:true} (nothing left on the sheet)";
+
+	/// <summary>Help line for the shifted field of the top-level insert tools.</summary>
+	private const string ShiftedHelp =
+		"shifted? [{index, from {x, y}, to {x, y}}] = pre-existing regions Mathcad moved during this insert (+ warnings entry); " +
+		"omitted when none; mathcad_list_regions reports current positions";
 
 	/// <summary>Per-tool return fields and notes for mathcad_help {tool}; arguments come from the input schema.</summary>
 	private static readonly Dictionary<string, string[]> HelpDetails = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -2060,28 +2067,35 @@ internal static class McpTools
 		["mathcad_close"] = new[] { "returns: {ok, closed:true, closedIndex}", "closedIndex is the 0-based index the closed worksheet had", "save defaults to \"discard\"; pass \"save\" or \"prompt\" to keep changes" },
 		["mathcad_close_all"] = new[] { "returns: {ok, closed, remaining}; the blank Untitled sheet left afterwards counts as closed (pristine_blank:true)" },
 		["mathcad_quit"] = new[] { "returns: close results; never force-kills Mathcad if a close failed or is pending" },
-		["mathcad_define"] = new[] { "returns: {ok, name, region}", "name may be a function f(x); units are multiplied into the definition" },
-		["mathcad_evaluate"] = new[] { "returns: {ok, value, units, region, error?}", EvalFailure, "undefined-name errors add hint naming the symbol" },
+		["mathcad_define"] = new[] { "returns: {ok, name, region, shifted?, warnings?}", "name may be a function f(x); units are multiplied into the definition", ShiftedHelp },
+		["mathcad_evaluate"] = new[] { "returns: {ok, value, units, region, error?, shifted?, warnings?}", EvalFailure, "undefined-name errors add hint naming the symbol", ShiftedHelp },
 		["mathcad_evaluate_expression"] = new[] { "returns: {ok, value, units}; the scratch worksheet is discarded", EvalFailure },
-		["mathcad_insert_text"] = new[] { "returns: {ok, region, text}" },
-		["mathcad_define_matrix"] = new[] { "returns: {ok, name, region, rows, columns, error?}" },
-		["mathcad_define_range"] = new[] { "returns: {ok, name, region, error?}", "start, step .. end when step is given" },
-		["mathcad_insert_derivative"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure, "the variable must be defined on the worksheet first (e.g. mathcad_define x := 1)",
-			"results are numeric evaluations at the variable's current worksheet definition (e.g. with x := 2 defined, d/dx(x^3) returns 12)" },
-		["mathcad_insert_integral"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure, "omit lower/upper for an indefinite integral" },
-		["mathcad_insert_sum"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
-		["mathcad_insert_product"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
-		["mathcad_insert_limit"] = new[] { "returns: {ok, region, value, units, error?}", EvalFailure },
-		["mathcad_symbolic"] = new[] { "returns: {ok, region, value, resultText, content, units, substituted?, note?, error?}", EvalFailure,
+		["mathcad_insert_text"] = new[] { "returns: {ok, region, style, text, at?, shifted?, warnings?}",
+			"at {x, y} = the inserted region's actual position (omitted when unreadable)",
+			"style textbox (default) is placed at at; style block/paragraph is a full-width flow region: it does not accept at",
+			"  (error) and is inserted below the existing regions",
+			ShiftedHelp },
+		["mathcad_define_matrix"] = new[] { "returns: {ok, name, region, rows, columns, error?, shifted?, warnings?}", ShiftedHelp },
+		["mathcad_define_range"] = new[] { "returns: {ok, name, region, error?, shifted?, warnings?}", "start, step .. end when step is given", ShiftedHelp },
+		["mathcad_insert_derivative"] = new[] { "returns: {ok, region, value, units, error?, shifted?, warnings?}", EvalFailure, "the variable must be defined on the worksheet first (e.g. mathcad_define x := 1)",
+			"results are numeric evaluations at the variable's current worksheet definition (e.g. with x := 2 defined, d/dx(x^3) returns 12)", ShiftedHelp },
+		["mathcad_insert_integral"] = new[] { "returns: {ok, region, value, units, error?, shifted?, warnings?}", EvalFailure, "omit lower/upper for an indefinite integral", ShiftedHelp },
+		["mathcad_insert_sum"] = new[] { "returns: {ok, region, value, units, error?, shifted?, warnings?}", EvalFailure, ShiftedHelp },
+		["mathcad_insert_product"] = new[] { "returns: {ok, region, value, units, error?, shifted?, warnings?}", EvalFailure, ShiftedHelp },
+		["mathcad_insert_limit"] = new[] { "returns: {ok, region, value, units, error?, shifted?, warnings?}", EvalFailure, ShiftedHelp },
+		["mathcad_symbolic"] = new[] { "returns: {ok, region, value, resultText, content, units, substituted?, note?, error?, shifted?, warnings?}", EvalFailure,
 			"symbolic results use the sheet's current definitions: with x := 2 defined, (x+1)^3 expand gives 27;",
 			"  the result then adds substituted:[\"x\"] + note \"defined name(s) substituted from the sheet: x\" (omitted when none)",
-			"  use unassigned symbol names (e.g. t) when a symbolic polynomial is wanted" },
-		["mathcad_insert_raw"] = new[] { "returns: {ok, region, content, value?, error?}; escape hatch, read-back guarded (rejected input leaves no region)" },
+			"  use unassigned symbol names (e.g. t) when a symbolic polynomial is wanted", ShiftedHelp },
+		["mathcad_insert_raw"] = new[] { "returns: {ok, region, content, value?, error?, shifted?, warnings?}; escape hatch, read-back guarded (rejected input leaves no region)", ShiftedHelp },
 		["mathcad_list_regions"] = new[]
 		{
-			"returns: {count, regions:[{index, type, at?, ...}], layout?}; type math | text | solveBlock | <control type>",
+			"returns: {count, regions:[{index, type, at?, size?, ...}], layout?}; type math | text | solveBlock | <control type>",
 			"at {x, y}: the region's position in worksheet DIPs (96 per inch) on math, text and solveBlock regions (omitted when unreadable);",
 			"  pass the same shape as at to the insert tools to place new regions (e.g. a different x for a second column)",
+			"size {width, height}: the region's rendered size in DIPs on every region (width 0 / height 28 when unreadable); the",
+			"  region occupies [x, x+width) x [y, y+height): an insert at or move target inside it is rejected with an error",
+			"positions are current: inserts that move existing regions report them in shifted, so re-list before planning more",
 			"layout {pageBodyWidth, pageBodyHeight, gridCellSize {width, height}}: page geometry in DIPs (omitted when unreadable)",
 			"math: content, kind definition|evaluation, value?, units?, resultText?, error?, status ok|error",
 			"  status:\"error\" = the region has an error (e.g. undefined after a deletion); any value shown there is stale",
@@ -2114,13 +2128,15 @@ internal static class McpTools
 			"select the region like mathcad_delete_region: one of index, name, content (default: active region); same errors, hints and candidates",
 			"pass exactly one of at:{x, y} (absolute top-left) or by:{dx, dy} (relative; may be negative); coordinates are worksheet DIPs,",
 			"  the same units as the insert tools' at argument and list_regions at (96 per inch); the resulting position must be >= 0",
+			"  and must not fall inside another region (list_regions at/size): error \"target position (X, Y) overlaps region N (...)\" + hint",
 			"from = position before the move; at = position read back after the move (the requested target when unreadable)",
 			"the sheet is recalculated afterwards (a timeout becomes warnings [\"calculation timed out\"]); status:\"error\" + error are added",
 			"  when the moved region is now in error (e.g. a definition moved below the regions that use it); region indices may change"
 		},
 		["mathcad_solve_block"] = new[]
 		{
-			"returns: {ok, values, value, resultText, region, bound[], unbound[], skippedBindings?, post?, warnings?}",
+			"returns: {ok, values, value, resultText, region, bound[], unbound[], skippedBindings?, post?, shifted?, warnings?}",
+			"  shifted? lists only regions that existed before the call and were moved (not the block, bindings or post regions); " + ShiftedHelp,
 			"  value is always a flat array of numbers in find order (one unknown -> [x]); values is the {name: value} map",
 			"  bound [\"H\", \"A\"] = names whose x := value definitions were inserted after the block (same shape as list_regions bound;",
 			"    solved values are in values/value); skippedBindings {name: reason}",
@@ -2162,7 +2178,7 @@ internal static class McpTools
 		["name"] = "variable name (definition left-hand side)",
 		["expression"] = "Mathcad expression, e.g. a*b + sqrt(c)",
 		["text"] = "text content",
-		["style"] = "textbox (default), block or paragraph",
+		["style"] = "textbox (default), block or paragraph (block/paragraph: full-width flow region, no at)",
 		["variable"] = "variable of the operation",
 		["order"] = "derivative order (default 1)",
 		["lower"] = "lower bound",
@@ -2362,6 +2378,8 @@ internal static class McpTools
 			lines.Add("  larger x = further right; omit at to append below existing regions in the left column; side by side: different x");
 			lines.Add("  (e.g. x~19 left column, x~400 right column; see layout.pageBodyWidth from mathcad_list_regions)");
 			lines.Add("  Mathcad evaluates top-to-bottom (left-to-right within a row): place a region at y below the definitions it uses");
+			lines.Add("  plan free space from mathcad_list_regions at/size; an at inside an existing region is rejected with an error naming it");
+			lines.Add("  (\"at position (X, Y) overlaps region N (...)\" + hint); regions Mathcad moves to make room are reported in shifted");
 		}
 		lines.Add("failure: {ok:false, error, tool?, ...} as a normal result (isError:false)");
 		return new JsonObject

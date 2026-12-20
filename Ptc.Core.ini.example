@@ -69,6 +69,20 @@ titlebar = true
 enabled = true
 port = 8765
 
+[autosave]
+# Periodic snapshots of every open worksheet, taken with Mathcad's own
+# detached-copy save (your documents, paths and dirty flags are untouched).
+# Pristine blank worksheets are skipped.
+# A normal exit deletes the snapshots. After a crash or kill, the next start
+# moves them to a sibling folder <dir>-recovered-<yyyyMMdd-HHmmss> (e.g.
+# Z:\tmp\mathcad-autosave-recovered-20261220-190501) and reopens them from
+# there. Recovered folders are never deleted automatically.
+enabled = true
+# Snapshot folder. Unix-style paths work too: /tmp/mathcad-autosave -> Z:\tmp\mathcad-autosave
+dir = Z:\tmp\mathcad-autosave
+# Seconds between snapshots (5..3600).
+interval_seconds = 60
+
 [debug]
 # Optional one-line-per-event log for the licence, Discord, Wine patches and MCP server.
 # log = /tmp/ptc-core.log

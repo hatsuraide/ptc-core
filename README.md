@@ -474,6 +474,30 @@ the live open document instead of the package on disk.
 Log lines use the `mcp` category (`module init`, `shell ready`,
 `listening on 127.0.0.1:<port>`, bind retry, timeouts, request failures).
 
+### Autosave and crash recovery — `[autosave]`
+
+`Ptc.Core/AutosaveService.cs` (module initializer, on by default) snapshots every open
+worksheet into a temp folder using Mathcad's detached-copy save (`DetachedCopyOptions` —
+the user's documents, paths and dirty flags are untouched; pristine blank Untitled sheets
+are skipped). Every tick writes `ws-<n>.mcdx` snapshots + `manifest.json` and updates
+`session.json` in the configured folder:
+
+```ini
+[autosave]
+enabled = true
+dir = Z:\tmp\mathcad-autosave
+interval_seconds = 60
+```
+
+- **Normal close / quit:** `ProcessExit` / `Application.Exit` removes `session.json`,
+  `manifest.json` and the snapshots (folder removed when empty).
+- **Crash / killed / wedged and restarted:** `session.json` is still there on the next
+  start, so the service moves the snapshots to a sibling folder
+  `<dir>-recovered-<yyyyMMdd-HHmmss>` (e.g. `Z:\tmp\mathcad-autosave-recovered-…`), reopens
+  every recovered `.mcdx` in Mathcad, and starts a fresh autosave session. Recovered
+  folders are kept (never auto-deleted) so a save-as in a recovered sheet cannot be lost
+  when the autosave folder is cleaned.
+
 ### Debug log — `[debug]`
 
 ```ini

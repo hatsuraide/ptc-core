@@ -29,6 +29,9 @@ namespace Ptc.Core;
 ///              titlebar = true       server-side window frame for the main window (Wine only)
 ///   [mcp]      enabled = false       embedded HTTP MCP endpoint (127.0.0.1 only)
 ///              port = 8765           loopback port for POST /mcp
+///   [autosave] enabled = true        periodic snapshots of every open worksheet + crash recovery
+///              dir = Z:\tmp\mathcad-autosave   snapshot folder ("/x/y" is mapped to Z:\x\y)
+///              interval_seconds = 60 seconds between snapshots (5..3600)
 ///   [debug]    log = /path/to/file    one line per event, all subsystems
 /// </summary>
 internal static class CoreIni
